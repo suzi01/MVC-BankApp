@@ -1,0 +1,47 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace MVC_BankApp.Models.Account;
+
+public class RegisterVM
+{
+    [Required]
+    [Display(Name = "First Name")]
+    public string FirstName { get; set; }
+    
+    [Required]
+    [Display(Name = "Last Name")]
+    public string LastName { get; set; }
+    
+    [Required]
+    public string Username { get; set; }
+    
+    [Required]
+    public DateOnly DateOfBirth { get; set; }
+    
+    [Required]
+    [EmailAddress]
+    public string Email { get; set; }
+    
+    [Required]  
+    [DataType(DataType.Password)]
+    public string Password { get; set; }
+    
+    [Required]
+    [DataType(DataType.Password)]
+    [Compare("Password")]
+    [Display(Name = "Confirm password")]
+    public string ConfirmPassword { get; set; }
+    
+    public string phoneNumber { get; set; }
+    
+    [Required]
+    [Display(Name = "Address Line 1")]
+    public string Address1 { get; set; }
+    
+    [Display(Name = "Address Line 2")]
+    public string Address2 { get; set; }
+    [Required]
+    public string City { get; set; }
+    [Required]
+    public string Postcode { get; set; } 
+}
