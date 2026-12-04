@@ -1,6 +1,9 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using MVC_BankApp.Data;
+using MVC_BankApp.MappingProfiles;
+using MVC_BankApp.Services.Cards;
+using MVC_BankApp.Services.Transactions;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -12,10 +15,14 @@ builder.Services.AddDbContext<ApplicationDbContext>(options => options.UseSqlSer
 //     .AddEntityFrameworkStores<ApplicationDbContext>();
 
 // builder.Services.AddDatabaseDeveloperPageExceptionFilter();
+builder.Services.AddAutoMapper(cfg => { }, typeof(AutoMapperProfile));
+
+builder.Services.AddScoped<ITransactionsService, TransactionsService>();
+builder.Services.AddScoped<ICardsService, CardsService>();
 
 builder.Services.Configure<IdentityOptions>(options =>
 {
-    options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(10);
+    options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
     options.Lockout.MaxFailedAccessAttempts = 5;
     options.Lockout.AllowedForNewUsers = true;
 });
@@ -23,7 +30,7 @@ builder.Services.Configure<IdentityOptions>(options =>
 builder.Services.AddIdentity<Customer, IdentityRole>(options =>
     {
         // options.SignIn.RequireConfirmedAccount = true;
-        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(10);
+        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
         options.Lockout.MaxFailedAccessAttempts = 5;
         options.Lockout.AllowedForNewUsers = true;
     })
@@ -46,6 +53,12 @@ if (!app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.UseStaticFiles();
+app.UseRequestLocalization(options =>
+{
+    options.SetDefaultCulture("en-GB");
+    options.AddSupportedCultures("en-GB");
+    options.AddSupportedUICultures("en-GB");
+});
 
 app.UseRouting();
 
