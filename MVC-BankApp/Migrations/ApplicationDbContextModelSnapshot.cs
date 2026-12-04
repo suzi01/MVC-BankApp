@@ -36,12 +36,15 @@ namespace MVC_BankApp.Migrations
                     b.Property<int>("StatusTypeId")
                         .HasColumnType("int");
 
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uniqueidentifier");
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
 
                     b.HasKey("Id");
 
                     b.HasIndex("StatusTypeId");
+
+                    b.HasIndex("UserId");
 
                     b.ToTable("Accounts");
                 });
@@ -54,16 +57,13 @@ namespace MVC_BankApp.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
-                    b.Property<int?>("AccountId")
+                    b.Property<int>("AccountId")
                         .HasColumnType("int");
 
                     b.Property<string>("AccountNumber")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("ApplicationUserId")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(9)
+                        .HasColumnType("nvarchar(9)");
 
                     b.Property<decimal>("Balance")
                         .HasPrecision(18, 2)
@@ -71,7 +71,8 @@ namespace MVC_BankApp.Migrations
 
                     b.Property<string>("CardNumber")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
 
                     b.Property<DateTime>("CreatedDateTime")
                         .HasColumnType("datetime2");
@@ -88,11 +89,18 @@ namespace MVC_BankApp.Migrations
                         .HasColumnType("int");
 
                     b.Property<string>("UserId")
+                        .IsRequired()
                         .HasColumnType("nvarchar(450)");
 
                     b.HasKey("Id");
 
                     b.HasIndex("AccountId");
+
+                    b.HasIndex("AccountNumber")
+                        .IsUnique();
+
+                    b.HasIndex("CardNumber")
+                        .IsUnique();
 
                     b.HasIndex("StatusTypeId");
 
@@ -154,7 +162,6 @@ namespace MVC_BankApp.Migrations
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("Address2")
-                        .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("City")
@@ -243,7 +250,7 @@ namespace MVC_BankApp.Migrations
                             Address1 = "Beagel street",
                             Address2 = "",
                             City = "London",
-                            ConcurrencyStamp = "89820a64-b6fb-446d-aff2-55056f53b382",
+                            ConcurrencyStamp = "75516df1-0e90-4922-955c-83134e02f884",
                             DateCreated = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             DateOfBirth = new DateOnly(1950, 12, 1),
                             Email = "user1@localhost.com",
@@ -253,10 +260,10 @@ namespace MVC_BankApp.Migrations
                             LockoutEnabled = false,
                             NormalizedEmail = "USER1@LOCALHOST.COM",
                             NormalizedUserName = "USER1@LOCALHOST.COM",
-                            PasswordHash = "AQAAAAIAAYagAAAAEHlmuX55yZ+nmruVIxRr/RfoFwf7VXoDCswZXsvMIn2RAb6qEkTdk/Jq/AsYimtSDA==",
+                            PasswordHash = "AQAAAAIAAYagAAAAENRlaLlZBPb6P6bNcVT9ABPgmiFAKSb9bHzdnrU3G3PJMi1uOhQse4rGnmKSyXTXNQ==",
                             PhoneNumberConfirmed = false,
                             Postcode = "LND 23P",
-                            SecurityStamp = "c2d9d296-a007-4542-b6f5-ba7fddcac2c8",
+                            SecurityStamp = "b4722161-8dcc-4541-a573-0639fd292ec4",
                             TwoFactorEnabled = false,
                             UserName = "user1@localhost.com"
                         });
@@ -299,6 +306,10 @@ namespace MVC_BankApp.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<decimal>("BalanceAfter")
                         .HasPrecision(18, 2)
@@ -356,14 +367,14 @@ namespace MVC_BankApp.Migrations
                         new
                         {
                             Id = "e3069b54-6f9f-45c5-93e1-7e638e62078c",
-                            ConcurrencyStamp = "e2557a06-07df-4464-bf6f-a42c309ba7e9",
+                            ConcurrencyStamp = "475315e9-b556-480c-acc8-59824233b1df",
                             Name = "Admin",
                             NormalizedName = "ADMIN"
                         },
                         new
                         {
                             Id = "db35878c-621d-4034-9c02-e39b0bbc0790",
-                            ConcurrencyStamp = "405b4fd9-c844-4532-9526-ccc580655948",
+                            ConcurrencyStamp = "fe586957-0af6-48f9-9b1e-e8fbacd7ae09",
                             Name = "User",
                             NormalizedName = "USER"
                         });
@@ -490,14 +501,24 @@ namespace MVC_BankApp.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("MVC_BankApp.Data.Customer", "User")
+                        .WithMany("Accounts")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.Navigation("StatusType");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("MVC_BankApp.Data.Card", b =>
                 {
-                    b.HasOne("MVC_BankApp.Data.Account", null)
+                    b.HasOne("MVC_BankApp.Data.Account", "Account")
                         .WithMany("Cards")
-                        .HasForeignKey("AccountId");
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.HasOne("MVC_BankApp.Data.Status", "StatusType")
                         .WithMany()
@@ -507,7 +528,11 @@ namespace MVC_BankApp.Migrations
 
                     b.HasOne("MVC_BankApp.Data.Customer", "User")
                         .WithMany()
-                        .HasForeignKey("UserId");
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Account");
 
                     b.Navigation("StatusType");
 
@@ -587,6 +612,11 @@ namespace MVC_BankApp.Migrations
             modelBuilder.Entity("MVC_BankApp.Data.Account", b =>
                 {
                     b.Navigation("Cards");
+                });
+
+            modelBuilder.Entity("MVC_BankApp.Data.Customer", b =>
+                {
+                    b.Navigation("Accounts");
                 });
 #pragma warning restore 612, 618
         }
