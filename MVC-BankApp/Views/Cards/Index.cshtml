@@ -1,11 +1,42 @@
+@model IEnumerable<MVC_BankApp.Models.Card.CardDetailsVM>
 
 
-@{
-    
+<h1>Your cards</h1>
+<div>
+    @if (!Model.Any())
+    {
+        <p>You have no cards.</p>
+    } else
+    {
+        @foreach (var card in Model)
+        {
+            <div>
+                <div>
+                <p>@("**** **** **** " + @card.CardNumber)</p>
+                <p>Card Balance: @card.CardBalance</p>
+                <p>Card Status: @card.CardStatus</p>
+                @if (card.CardStatus == "Active")
+                {
+                    <form asp-controller="Transactions" asp-action="Transfer" asp-route-id="@card.Id">
+                        <button type="submit">Transfer</button>
+                    </form>
+                    <form asp-controller="Transactions" asp-action="Deposit" asp-route-id="@card.Id">
+                        <button type="submit">Deposit</button>
+                    </form>
+                    <form asp-controller="Transactions" asp-action="Withdraw" asp-route-id="@card.Id">
+                        <button type="submit">Withdraw</button>
+                    </form>
+                }
+                <a asp-controller="Cards" asp-action="Details" asp-route-id="@card.Id">View</a>
+                </div>
+            </div>
+        }
 }
+    <div>
+            <h1>Add Card</h1>
+            <form asp-controller="Cards" asp-action="Create" method="post">
+                <button type="submit">Add Card</button>
+            </form>
+    </div>
 
-
-<div class="text-center">
-    <h1>Card page</h1>
-    <p>Page not yet built</p>
 </div>

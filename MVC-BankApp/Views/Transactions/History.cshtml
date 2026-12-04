@@ -1,0 +1,21 @@
+@model IEnumerable<MVC_BankApp.Models.Transaction.TransactionsVM>
+
+<h1>Your transactions</h1>
+@if (!Model.Any())
+{
+    <p>No transactions found.</p>
+}
+else
+{
+    @foreach (var transaction in Model)
+    {
+        <div>
+            <p>@transaction.Date.ToLocalTime().ToString("g")</p>
+            <p>@transaction.Type</p>
+            <p>@transaction.Amount.ToString("C")</p>
+            <p>@transaction.Description</p>
+            <p>@transaction.BalanceAfter.ToString("C")</p>
+        </div>
+    }
+}
+<a asp-controller="Cards" asp-action="Details" asp-route-id="@Context.Request.RouteValues["id"]">Back to details</a>

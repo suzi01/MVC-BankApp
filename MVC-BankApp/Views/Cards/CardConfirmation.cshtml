@@ -1,0 +1,22 @@
+
+@model MVC_BankApp.Models.Card.CardDetailsVM
+
+<h1>Card Created Successfully</h1>
+<p>Your new card has been created and is now active.</p>
+<p> Your card number is: **** **** **** @Model.CardNumber</p>
+@if(TempData["NewCardMessage"] is string pin)
+{
+    <p>Your PIN is: @pin</p>
+    <p>This is the only time your PIN will be displayed.</p>
+}
+else
+{
+    <p>Your PIN has already been displayed and cannot be shown again. If you have forgotten it, please contact customer support to reset your PIN.</p>
+}
+
+<a asp-action="Details" asp-route-id="@Model.Id">Go to card</a>
+
+<p>Please keep your PIN secure and do not share it with anyone.</p>
+<p>If you suspect your PIN has been compromised, contact customer support immediately.</p>
+<p>For any other issues with your card, please reach out to our support team.</p>
+<p>Thank you for choosing our bank!</p>

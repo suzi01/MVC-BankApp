@@ -1,0 +1,24 @@
+@model MVC_BankApp.Models.Card.ChangePinVM
+
+<h1>Change PIN</h1>
+<form asp-action="ChangePin" method="post">
+    <div asp-validation-summary="ModelOnly"></div>
+    <input type="hidden" asp-for="Id" />
+    <div>
+        <label asp-for="OldPin"></label>
+        <input asp-for="OldPin" type="password" />
+        <span asp-validation-for="OldPin"></span>
+    </div>
+    <div>
+        <label asp-for="NewPin"></label>
+        <input asp-for="NewPin" type="password" />
+        <span asp-validation-for="NewPin"></span>
+    </div>
+    <div>
+        <label asp-for="ConfirmNewPin"></label>
+        <input asp-for="ConfirmNewPin" type="password" />
+        <span asp-validation-for="ConfirmNewPin"></span>
+    </div>
+    <button type="submit">Change PIN</button>
+</form>
+<a asp-action="Details" asp-route-id="@Model.Id">Back</a>

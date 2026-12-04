@@ -1,0 +1,12 @@
+@model MVC_BankApp.Models.Transaction.AmountVM
+
+<h1>Withdraw</h1>
+<form asp-controller="Transactions" asp-action="Withdraw" method="post">
+    <div asp-validation-summary="ModelOnly" class="text-danger"></div> 
+    <input type="hidden" asp-for="Id" />
+    <label asp-for="Amount">Amount:</label>
+    <input type="number" asp-for="Amount" step="0.01"/>
+    <span asp-validation-for="Amount" class="text-danger"></span>
+
+    <button type="submit">Withdraw</button>
+</form>
