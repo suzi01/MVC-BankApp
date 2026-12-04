@@ -6,8 +6,8 @@ namespace MVC_BankApp.Services.Cards;
 public interface ICardsService
 {
     Task<IEnumerable<CardDetailsVM>> GetAllCardsByCustomerId(string customerId);
-    Task<CardDetailsVM> GetCardByCustomerId(string customerId);
-    Task<bool> CreateCard();
-    Task<bool> UpdatePin(Customer customer, Card card, string newPin);
-    Task<bool> DeleteCard(string cardNumber);
+    Task<CardDetailsVM?> GetCardByCustomerAndCardId(string customerId, int cardId);
+    Task<CreateCardVM> CreateCard(string customerId);
+    Task<bool> UpdatePin(string customerId, int id, ChangePinVM changePin);
+    Task<bool> DeleteCard(string customerId, int cardId);
 }
