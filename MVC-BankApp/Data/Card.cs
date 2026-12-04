@@ -1,12 +1,18 @@
+using System.ComponentModel.DataAnnotations;
 using Microsoft.EntityFrameworkCore;
 
 namespace MVC_BankApp.Data;
 
 public class Card : BaseEntity
 {
+    [StringLength(9)]
+    [Required]
     public string AccountNumber { get; set; }
+
+    [StringLength(16)]
+    [Required]
     public string CardNumber { get; set; }
-    public string PinNumber { get; set; }
+    public string PinNumber { get; set; } = string.Empty;
     public DateTime CreatedDateTime { get; set; }
     public Status StatusType { get; set; }
 
@@ -16,7 +22,10 @@ public class Card : BaseEntity
     public decimal Balance { get; set; }
     [Precision(18, 2)]
     public decimal? Limit { get; set; }
+    public string UserId { get; set; }
     public Customer User { get; set; }
-    public string ApplicationUserId { get; set; }
+    [Required]
+    public int AccountId { get; set; }
+    public Account Account { get; set; }
 }
 

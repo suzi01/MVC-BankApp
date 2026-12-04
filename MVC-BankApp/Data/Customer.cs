@@ -15,9 +15,10 @@ public class Customer : IdentityUser
     public DateTime DateCreated { get; set; }
     [Required]
     public string Address1 { get; set; }
-    public string Address2 { get; set; }
+    public string? Address2 { get; set; }
     [Required]
     public string City { get; set; }
     [Required]
     public string Postcode { get; set; }
+    public List<Account> Accounts { get; set; } = new List<Account>();
 }

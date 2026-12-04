@@ -17,6 +17,11 @@ public class ApplicationDbContext : IdentityDbContext<Customer>
     {
         base.OnModelCreating(builder);
         builder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
+        builder.Entity<Account>()
+        .HasOne(a => a.User)
+        .WithMany(c => c.Accounts)
+        .HasForeignKey(a => a.UserId)
+        .OnDelete(DeleteBehavior.Restrict);
         // Customize the ASP.NET Identity model and override the defaults if needed.
         // For example, you can rename the ASP.NET Identity table names and more.
         // Add your customizations after calling base.OnModelCreating(builder);

@@ -13,6 +13,8 @@ public class Transaction : BaseEntity
     [MaxLength(150)]
     public string? Description { get; set; }
     public required Card Card { get; set; }
+    [Precision(18, 2)]
+    public decimal Amount { get; set; }
     public int CardId { get; set; }
     [Precision(18, 2)]
     public decimal BalanceAfter { get; set; }
