@@ -59,15 +59,14 @@ public class CardsService(ApplicationDbContext context, IMapper mapper, IPasswor
    
     public async Task<CreateCardVM> CreateCard(string customerId)
     {
-        var user = await context.Users.FindAsync(customerId);
-        if (user == null)
-        {
-            throw new InvalidOperationException("User not found");
-        }
+        var user = await context.Users.FindAsync(customerId) ?? throw new InvalidOperationException("User not found");
+
         var cardNumber = await GenerateUniqueAsync(Core.Security.CardNumberGenerator.GenerateCardNumber,
             n => context.Cards.AnyAsync(c => c.CardNumber == n));
+
         var accountNumber = await GenerateUniqueAsync(Core.Security.AccountNumberGenerator.GenerateAccountNumber,
             n => context.Cards.AnyAsync(c => c.AccountNumber == n));
+            
         var pin = Core.Security.PinGenerator.GeneratePin();
 
         var account = await context.Accounts.FirstOrDefaultAsync(a => a.UserId == customerId)
