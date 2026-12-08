@@ -1,0 +1,207 @@
+using AutoMapper;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using MockQueryable.Moq;
+using Moq;
+using MVC_BankApp.Data;
+using MVC_BankApp.MappingProfiles;
+using MVC_BankApp.Models.Card;
+using MVC_BankApp.Services.Cards;
+
+
+namespace BankingWeb.Tests.Service_Tests;
+
+public class CardServiceTests: IClassFixture<BankingWebApplicationFactory>
+{
+    private static readonly IMapper Mapper = new MapperConfiguration(cfg => cfg.AddProfile<AutoMapperProfile>(), NullLoggerFactory.Instance).CreateMapper();
+
+    private static Card NewCard(int id, string ownerId, CardStatusEnum status = CardStatusEnum.Active, decimal balance = 100M, string pinNumber = "1234") => new()
+    {
+        Id = id,
+        AccountNumber = "3242442",
+        PinNumber = pinNumber,
+        AccountId = 1,
+        Balance = balance,
+        CardNumber = "1111222233334444",
+        StatusTypeId = (int)status,
+        User = new Customer { Id = ownerId }
+    };
+
+    private static ChangePinVM NewChangePin() => new() { Id = 1, OldPin = "1234", NewPin = "5678", ConfirmNewPin = "5678" };
+
+
+    // Builds the service over a mocked context whose Cards set contains the given cards.
+    // BuildMockDbSet (MockQueryable) makes the list usable with EF async operators like ToListAsync.
+    private static (CardsService service, Mock<ApplicationDbContext> db) Arrange(
+        IEnumerable<Card>? cards = null,
+        IPasswordHasher<Customer>? hasher = null)
+    {
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>().Options;
+        var db = new Mock<ApplicationDbContext>(options);
+        db.Setup(c => c.Cards).Returns((cards ?? Enumerable.Empty<Card>()).ToList().BuildMockDbSet().Object);
+
+        var service = new CardsService(db.Object, Mapper, hasher ?? Mock.Of<IPasswordHasher<Customer>>());
+        return (service, db);
+    }
+
+    [Fact]
+    public async Task GetAllCardsByCustomerId_ReturnsOnlyThatCustomersCards()
+    {
+        // Arrange
+        var (service, _) = Arrange(new List<Card>
+        {
+            NewCard(1, "something"),
+            NewCard(2, "something", balance: 200M),
+            NewCard(3, "someone-else", balance: 50M)
+        });
+
+        // Act
+        var result = await service.GetAllCardsByCustomerId("something");
+
+        // Assert
+        Assert.NotNull(result);
+        Assert.Equal(2, result.Count());
+        Assert.All(result, c => Assert.Equal(4, c.CardNumber.Length)); // profile maps to last 4 digits
+    }
+
+    [Fact]
+    public async Task GetCardByCustomerAndCardId_ReturnsNoCardsIfCustomerDoesNotOwnCard()
+    {
+        // Arrange
+        var (service, _) = Arrange(new List<Card> { NewCard(1, "someone-else") });
+
+        // Act
+        var result = await service.GetCardByCustomerAndCardId("something", 1);
+
+        // Assert
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task CreateCard_CreatesAccountIfNotExists()
+    {
+        // Arrange
+        var customer = new Customer { Id = "something" };
+        var (service, db) = Arrange();
+        var mockSetUsers = new List<Customer> { customer }.BuildMockDbSet();
+        mockSetUsers.Setup(m => m.FindAsync(It.IsAny<object[]>())).ReturnsAsync(customer);
+        db.Setup(c => c.Users).Returns(mockSetUsers.Object);
+        db.Setup(c => c.Accounts).Returns(new List<Account>().BuildMockDbSet().Object);
+
+        // Act
+        var result = await service.CreateCard("something");
+
+        // Assert
+        Assert.NotNull(result);
+        db.Verify(c => c.SaveChangesAsync(default), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateCard_ThrowsIfUserNotFound()
+    {
+        // Arrange
+        var (service, db) = Arrange();
+        db.Setup(c => c.Users).Returns(new List<Customer>().BuildMockDbSet().Object);
+
+        // Act & Assert
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.CreateCard("non-existent-user"));
+    }
+
+    [Fact]
+    public async Task UpdatePin_ReturnsTrueOnSuccess()
+    {
+        // Arrange
+        var customer = new Customer { Id = "something" };
+        var changePin = NewChangePin();
+        var hasher = new PasswordHasher<Customer>();
+        var (service, _) = Arrange(
+            new List<Card> { NewCard(1, "something", pinNumber: hasher.HashPassword(customer, changePin.OldPin)) },
+            hasher);
+
+        // Act
+        var result = await service.UpdatePin("something", 1, changePin);
+
+        // Assert
+        Assert.True(result);
+    }
+
+    [Fact]
+    public async Task UpdatePin_ThrowsIfCardNotFound()
+    {
+        // Arrange
+        var (service, _) = Arrange(new List<Card> { NewCard(4, "something-else") });
+
+        // Act & Assert
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.UpdatePin("something", 1, NewChangePin()));
+    }
+
+    [Fact]
+    public async Task UpdatePin_ThrowsIfPinInvalid()
+    {
+        // Arrange
+        var customer = new Customer { Id = "something" };
+        var hasher = new PasswordHasher<Customer>();
+        var (service, _) = Arrange(
+            new List<Card> { NewCard(1, "something", pinNumber: hasher.HashPassword(customer, "0000")) },
+            hasher);
+
+        // Act & Assert
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.UpdatePin("something", 1, NewChangePin()));
+    }
+
+    [Fact]
+    public async Task UpdatePin_ThrowsIfCardIsInactive()
+    {
+        // Arrange
+        var (service, _) = Arrange(new List<Card> { NewCard(1, "something", CardStatusEnum.Inactive, pinNumber: "0000") });
+
+        // Act & Assert
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.UpdatePin("something", 1, NewChangePin()));
+    }
+
+    [Fact]
+    public async Task DeleteCard_ReturnsTrueOnSuccess()
+    {
+        // Arrange
+        var (service, _) = Arrange(new List<Card> { NewCard(1, "something", balance: 0M, pinNumber: "0000") });
+
+        // Act
+        var result = await service.DeleteCard("something", 1);
+
+        // Assert
+        Assert.True(result);
+    }
+
+    [Fact]
+    public async Task DeleteCard_ThrowsIfCardNotFound()
+    {
+        // Arrange
+        var (service, _) = Arrange(new List<Card> { NewCard(2, "something-else", pinNumber: "0000") });
+
+        // Act & Assert
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.DeleteCard("something", 1));
+    }
+
+    [Fact]
+    public async Task DeleteCard_ThrowsIfCardIsInactive()
+    {
+        // Arrange
+        var (service, _) = Arrange(new List<Card> { NewCard(1, "something", CardStatusEnum.Inactive, pinNumber: "0000") });
+
+        // Act & Assert
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.DeleteCard("something", 1));
+    }
+
+    [Fact]
+    public async Task DeleteCard_ThrowsIfCardHasBalance()
+    {
+        // Arrange
+        var (service, _) = Arrange(new List<Card> { NewCard(1, "something", balance: 100M, pinNumber: "0000") });
+
+        // Act & Assert
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.DeleteCard("something", 1));
+    }
+
+}
+
