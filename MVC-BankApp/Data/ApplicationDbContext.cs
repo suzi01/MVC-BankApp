@@ -27,8 +27,8 @@ public class ApplicationDbContext : IdentityDbContext<Customer>
         // Add your customizations after calling base.OnModelCreating(builder);
     }
     
-    public DbSet<Card> Cards { get; set; }
-    public DbSet<Transaction> Transactions { get; set; }
-    public DbSet<Account> Accounts { get; set; }
+    public virtual DbSet<Card> Cards { get; set; }
+    public virtual DbSet<Transaction> Transactions { get; set; }
+    public virtual DbSet<Account> Accounts { get; set; }
     
 }
