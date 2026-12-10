@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using MVC_BankApp.Data;
 using MVC_BankApp.MappingProfiles;
+using MVC_BankApp.Services.Accounts;
 using MVC_BankApp.Services.Cards;
 using MVC_BankApp.Services.Transactions;
 
@@ -19,6 +20,7 @@ builder.Services.AddAutoMapper(cfg => { }, typeof(AutoMapperProfile));
 
 builder.Services.AddScoped<ITransactionsService, TransactionsService>();
 builder.Services.AddScoped<ICardsService, CardsService>();
+builder.Services.AddScoped<IAccountsServices, AccountsServices>();
 
 builder.Services.Configure<IdentityOptions>(options =>
 {
