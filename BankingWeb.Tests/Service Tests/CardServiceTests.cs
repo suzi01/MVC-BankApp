@@ -12,6 +12,7 @@ using MVC_BankApp.Services.Cards;
 
 namespace BankingWeb.Tests.Service_Tests;
 
+[Collection("Database")]
 public class CardServiceTests: IClassFixture<BankingWebApplicationFactory>
 {
     private static readonly IMapper Mapper = new MapperConfiguration(cfg => cfg.AddProfile<AutoMapperProfile>(), NullLoggerFactory.Instance).CreateMapper();
