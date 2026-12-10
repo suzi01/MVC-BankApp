@@ -1,5 +1,6 @@
 using AutoMapper;
 using MVC_BankApp.Data;
+using MVC_BankApp.Models.Account;
 using MVC_BankApp.Models.Card;
 using MVC_BankApp.Models.Transaction;
 using MVC_BankApp.Services.Cards;
@@ -21,5 +22,8 @@ public class AutoMapperProfile:Profile
         CreateMap<Transaction, TransactionsVM>()
         .ForMember(d => d.Date, o => o.MapFrom(s => s.TransactionDate))
         .ForMember(d => d.Type, o => o.MapFrom(s => ((TransactionType)s.TransactionTypeId).ToString()));
+
+        CreateMap<RegisterVM,Customer>()
+        .ForMember(d => d.UserName, o => o.MapFrom(s => s.Email));
     }
 }

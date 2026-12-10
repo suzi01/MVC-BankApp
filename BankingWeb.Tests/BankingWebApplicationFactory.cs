@@ -1,5 +1,4 @@
-﻿using System.Reflection;
-using BankingWeb.Tests.Integration_Tests;
+﻿using BankingWeb.Tests.Integration_Tests;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -18,12 +17,13 @@ public class BankingWebApplicationFactory : WebApplicationFactory<Program>
 {
     override protected void ConfigureWebHost(IWebHostBuilder builder)
     {
+        
         builder.UseUrls("http://localhost:5035");
-        builder.ConfigureTestServices(services =>
+        builder.ConfigureServices((context,services) =>
             {
                 services.RemoveAll(typeof(DbContextOptions<ApplicationDbContext>));
 
-                string? connectionString = GetConnectionString();
+                var connectionString = context.Configuration.GetConnectionString("BankingDbTesting");
                 services.AddSqlServer<ApplicationDbContext>(connectionString);
                 
                 services.AddAutoMapper(cfg => { }, typeof(AutoMapperProfile));
@@ -35,7 +35,6 @@ public class BankingWebApplicationFactory : WebApplicationFactory<Program>
         );
         builder.ConfigureTestServices(services =>
         {
-            // Make the Test scheme the default so [Authorize] and Challenge() use it
             services.AddAuthentication(options =>
             {
                 options.DefaultScheme = TestAuthHandler.SchemeName;
@@ -44,10 +43,6 @@ public class BankingWebApplicationFactory : WebApplicationFactory<Program>
             })
             .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(
                 TestAuthHandler.SchemeName, _ => { });
-
-            // Also swap the real DB for in-memory/SQLite here, e.g.:
-            // services.RemoveAll<DbContextOptions<AppDbContext>>();
-            // services.AddDbContext<AppDbContext>(o => o.UseInMemoryDatabase("tests"));
         });
     }
 
@@ -55,8 +50,8 @@ public class BankingWebApplicationFactory : WebApplicationFactory<Program>
     {
         var configuration = new ConfigurationBuilder().AddJsonFile("appsettings.Test.json")
             .Build();
-         var connString = configuration.GetConnectionString("BankingDbTesting");
-         return connString;
+        var connString = configuration.GetConnectionString("BankingDbTesting");
+        return connString;
     }
 
     private static ApplicationDbContext CreateDbContext(IServiceCollection services)
@@ -65,5 +60,23 @@ public class BankingWebApplicationFactory : WebApplicationFactory<Program>
         var scope = serviceProvider.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         return dbContext;
+    }
+
+    public async Task ResetDataAsync()
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+
+        await db.Transactions.ExecuteDeleteAsync();
+        await db.Cards.ExecuteDeleteAsync();
+        await db.Accounts.ExecuteDeleteAsync();
+
+        // Remove users created by tests, keeping the customer seeded by the migration.
+        await db.Users.Where(u => u.Id != Integration_Tests.Helpers.SeedData.SeededCustomerId).ExecuteDeleteAsync();
+
+        await db.Database.ExecuteSqlRawAsync(
+            "DBCC CHECKIDENT ('Transactions', RESEED, 0);" +
+            "DBCC CHECKIDENT ('Cards', RESEED, 0);" +
+            "DBCC CHECKIDENT ('Accounts', RESEED, 0);");
     }
 }
