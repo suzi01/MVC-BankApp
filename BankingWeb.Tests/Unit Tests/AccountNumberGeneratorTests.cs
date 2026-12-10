@@ -35,7 +35,7 @@ namespace BankingWeb.Tests.Unit_Tests
             // Assert
             var digits = accountNumber.Select(c => int.Parse(c.ToString())).ToArray();
             var checkDigit = digits.Last();
-            var expectedCheckDigit = 11 - digits.Take(digits.Length - 1).Select((d, i) => d * weights[weights.Length - 1 - i]).Sum() % 11;
+            var expectedCheckDigit = (11 - digits.Take(digits.Length - 1).Select((d, i) => d * weights[weights.Length - 1 - i]).Sum() % 11) % 11;
             if (expectedCheckDigit == 10)
             {
                 expectedCheckDigit = 0;
