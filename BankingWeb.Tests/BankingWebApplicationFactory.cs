@@ -1,4 +1,6 @@
-﻿using BankingWeb.Tests.Integration_Tests;
+﻿using BankingWeb.Core.MappingProfiles;
+using BankingWeb.Data;
+using BankingWeb.Tests.Integration_Tests;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -7,9 +9,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using MVC_BankApp.Data;
-using MVC_BankApp.MappingProfiles;
-
 
 namespace BankingWeb.Tests;
 
@@ -25,8 +24,6 @@ public class BankingWebApplicationFactory : WebApplicationFactory<Program>
 
                 var connectionString = context.Configuration.GetConnectionString("BankingDbTesting");
                 services.AddSqlServer<ApplicationDbContext>(connectionString);
-                
-                services.AddAutoMapper(cfg => { }, typeof(AutoMapperProfile));
                 
                 ApplicationDbContext dbContext = CreateDbContext(services);
                 dbContext.Database.EnsureDeleted(); 

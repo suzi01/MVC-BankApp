@@ -1,8 +1,8 @@
 using System.Net;
+using BankingWeb.Core.Models.Card;
+using BankingWeb.Data;
 using BankingWeb.Tests.Integration_Tests.Helpers;
 using Microsoft.AspNetCore.Identity;
-using MVC_BankApp.Data;
-using MVC_BankApp.Models.Card;
 
 namespace BankingWeb.Tests.Integration_Tests;
 

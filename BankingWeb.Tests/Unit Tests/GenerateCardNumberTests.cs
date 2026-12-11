@@ -1,5 +1,5 @@
+using BankingWeb.Core.Security;
 using Xunit;
-using MVC_BankApp.Core.Security;
 
 namespace BankingWeb.Tests.Unit_Tests;
 public class GenerateCardNumberTests

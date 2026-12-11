@@ -1,7 +1,8 @@
+using BankingWeb.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
-using MVC_BankApp.Data;
+
 
 namespace BankingWeb.Tests.Integration_Tests.Helpers;
 

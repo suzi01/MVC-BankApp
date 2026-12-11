@@ -1,12 +1,12 @@
 using System.Security.Claims;
+using BankingWeb.Core.Models.Account;
+using BankingWeb.Core.Services.Accounts;
+using BankingWeb.Web.Controllers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Moq;
-using MVC_BankApp.Controllers;
-using MVC_BankApp.Models.Account;
-using MVC_BankApp.Services.Accounts;
 
 namespace BankingWeb.Tests.Unit_Tests.ControllerTests;
 

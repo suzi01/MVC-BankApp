@@ -1,9 +1,9 @@
 using Microsoft.AspNetCore.Mvc;
 using Moq;
-using MVC_BankApp.Controllers;
-using MVC_BankApp.Models.Card;
-using MVC_BankApp.Services.Cards;
 using System.Security.Claims;
+using BankingWeb.Core.Models.Card;
+using BankingWeb.Core.Services.Cards;
+using BankingWeb.Web.Controllers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 

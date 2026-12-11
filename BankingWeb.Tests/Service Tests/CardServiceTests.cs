@@ -1,14 +1,13 @@
 using AutoMapper;
+using BankingWeb.Core.MappingProfiles;
+using BankingWeb.Core.Models.Card;
+using BankingWeb.Core.Services.Cards;
+using BankingWeb.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using MockQueryable.Moq;
 using Moq;
-using MVC_BankApp.Data;
-using MVC_BankApp.MappingProfiles;
-using MVC_BankApp.Models.Card;
-using MVC_BankApp.Services.Cards;
-
 
 namespace BankingWeb.Tests.Service_Tests;
 

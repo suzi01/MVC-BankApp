@@ -1,13 +1,12 @@
 using AutoMapper;
+using BankingWeb.Core.MappingProfiles;
+using BankingWeb.Core.Models.Transaction;
 using Microsoft.EntityFrameworkCore;
-using MVC_BankApp.MappingProfiles;
 using Microsoft.Extensions.Logging.Abstractions;
 using MockQueryable.Moq;
 using Moq;
-using MVC_BankApp.Data;
-using MVC_BankApp.Models.Transaction;
-using MVC_BankApp.Services.Cards;
-using MVC_BankApp.Services.Transactions;
+using BankingWeb.Core.Services.Transactions;
+using BankingWeb.Data;
 
 namespace BankingWeb.Tests.Service_Tests;
 
@@ -43,7 +42,7 @@ public class TransactionsServiceTests
         new() { Id = id, RecipientAccount = recipientAccount, Amount = amount };
 
     [Fact]
-    public async Task GetTransactions_RetunsAllCustomerTransactions()
+    public async Task GetTransactions_ReturnsAllCustomerTransactions()
     {
         var (service, db) = Arrange(new List<Transaction> {
             NewTransaction(1,2,1,"2"),
@@ -108,7 +107,7 @@ public class TransactionsServiceTests
         await using var verify = db.CreateContext();
         Assert.Equal(400m, (await verify.Cards.AsNoTracking().FirstAsync(c => c.Id == 1)).Balance);
         var transaction = await verify.Transactions.AsNoTracking().SingleAsync();
-        Assert.Equal((int)MVC_BankApp.Services.Transactions.TransactionType.Withdraw, transaction.TransactionTypeId);
+        Assert.Equal((int)BankingWeb.Core.Services.Transactions.TransactionTypeEnum.Withdraw, transaction.TransactionTypeId);
         Assert.Equal(100m, transaction.Amount);
         Assert.Equal(400m, transaction.BalanceAfter);
     }

@@ -1,6 +1,6 @@
 using System.Net;
+using BankingWeb.Core.Models.Transaction;
 using BankingWeb.Tests.Integration_Tests.Helpers;
-using MVC_BankApp.Models.Transaction;
 
 namespace BankingWeb.Tests.Integration_Tests;
 

@@ -1,4 +1,4 @@
-using MVC_BankApp.Core.Security;
+using BankingWeb.Core.Security;
 
 namespace BankingWeb.Tests.Unit_Tests
 {

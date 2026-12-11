@@ -1,0 +1,35 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+      <UserSecretsId>ada03ad6-5875-4d74-b06d-c5c5d36ae2a8</UserSecretsId>
+  </PropertyGroup>
+
+    <ItemGroup>
+      <PackageReference Include="AutoMapper" Version="17.0.0" />
+      <PackageReference Include="Microsoft.AspNetCore.Diagnostics.EntityFrameworkCore" Version="10.0.13" />
+      <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />
+      <PackageReference Include="Microsoft.AspNetCore.Identity.UI" Version="10.0.13" />
+      <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.13" />
+      <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="10.0.13">
+        <PrivateAssets>all</PrivateAssets>
+        <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      </PackageReference>
+      <PackageReference Include="Microsoft.VisualStudio.Web.CodeGeneration.Design" Version="10.0.2" />
+      <!-- Pinned transitive dependency to patched version (GHSA-846f-f764-76mx) -->
+      <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.0-rc.3.26522.148" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <ProjectReference Include="..\BankingWeb.Common\BankingWeb.Common.csproj" />
+      <ProjectReference Include="..\BankingWeb.Core\BankingWeb.Core.csproj" />
+      <ProjectReference Include="..\BankingWeb.Data\BankingWeb.Data.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <Folder Include="Data\" />
+    </ItemGroup>
+
+</Project>
