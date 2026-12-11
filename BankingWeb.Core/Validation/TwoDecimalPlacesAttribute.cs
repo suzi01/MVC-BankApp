@@ -1,6 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 
-namespace BankingWeb.Web.Core.Validation;  
+namespace BankingWeb.Core.Validation;  
 
 public class TwoDecimalPlacesAttribute : ValidationAttribute
 {

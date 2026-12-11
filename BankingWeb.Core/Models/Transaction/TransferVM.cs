@@ -1,5 +1,5 @@
 using System.ComponentModel.DataAnnotations;
-using BankingWeb.Web.Core.Validation;
+using BankingWeb.Core.Validation;
 
 namespace BankingWeb.Core.Models.Transaction;
 
