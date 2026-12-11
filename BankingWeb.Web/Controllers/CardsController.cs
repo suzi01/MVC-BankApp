@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using BankingWeb.Core.Models.Card;
+using BankingWeb.Core.Services;
 using BankingWeb.Core.Services.Cards;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -24,6 +25,9 @@ public class CardsController(ICardsService cardsService) :Controller
     
     [HttpPost]
     [ValidateAntiForgeryToken]
+    // PRD §6.4: the plaintext PIN exists only in this one response. No redirect, no TempData, no query string,
+    // and the browser is told not to store the page.
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Create()
     {
         var customerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
@@ -32,8 +36,7 @@ public class CardsController(ICardsService cardsService) :Controller
             return Challenge();
         }
         var newCard = await cardsService.CreateCard(customerId);
-        TempData["NewCardMessage"] = newCard.PinNumber;
-        return RedirectToAction(nameof(CardConfirmation), new { id = newCard.Id });
+        return View("CardConfirmation", newCard);
     }
     
     [HttpGet]
@@ -60,19 +63,20 @@ public class CardsController(ICardsService cardsService) :Controller
         {
             return View(changePin);
         }
-        try
+        var customerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrEmpty(customerId))
         {
-            var customerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            if (string.IsNullOrEmpty(customerId))
-            {
-                return Challenge();
-            }
-
-            await cardsService.UpdatePin(customerId, changePin.Id, changePin);
+            return Challenge();
         }
-        catch (InvalidOperationException ex)
+
+        var result = await cardsService.UpdatePin(customerId, changePin.Id, changePin);
+        if (result.Error == ServiceError.NotFound)
         {
-            ModelState.AddModelError(string.Empty, ex.Message);
+            return NotFound();
+        }
+        if (!result.Succeeded)
+        {
+            ModelState.AddModelError(string.Empty, result.Error.ToMessage());
             return View(changePin);
         }
         TempData["SuccessMessage"] = "PIN changed successfully.";
@@ -99,36 +103,22 @@ public class CardsController(ICardsService cardsService) :Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Close(int id)
     {
-        try
-        {
-            var customerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            if (string.IsNullOrEmpty(customerId))
-            {
-                return Challenge();
-            }
-            await cardsService.DeleteCard(customerId, id);
-        }
-        catch (InvalidOperationException ex)
-        {
-            TempData["ErrorMessage"] = ex.Message;
-            return RedirectToAction(nameof(Details), new { id = id });
-        }
-        return RedirectToAction(nameof(Index));
-    }
-
-    [HttpGet]
-    public async Task<IActionResult> CardConfirmation(int id)
-    {
         var customerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrEmpty(customerId))
         {
             return Challenge();
         }
-        var cardDetails = await cardsService.GetCardByCustomerAndCardId(customerId, id);
-        if (cardDetails == null)
+
+        var result = await cardsService.DeleteCard(customerId, id);
+        if (result.Error == ServiceError.NotFound)
         {
             return NotFound();
         }
-        return View(cardDetails);
+        if (!result.Succeeded)
+        {
+            TempData["ErrorMessage"] = result.Error.ToMessage();
+            return RedirectToAction(nameof(Details), new { id = id });
+        }
+        return RedirectToAction(nameof(Index));
     }
 }

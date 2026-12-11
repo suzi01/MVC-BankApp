@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 using System.Security.Claims;
 using BankingWeb.Core.Models.Transaction;
+using BankingWeb.Core.Services;
 using BankingWeb.Core.Services.Transactions;
 
 namespace BankingWeb.Web.Controllers;
@@ -22,10 +23,11 @@ public class TransactionsController(ITransactionsService transactionsService):Co
             return Challenge();
         
         var result = await transactionsService.Deposit(customerId, amountVM);
-
-        if(!result)
+        if(result.Error == ServiceError.NotFound)
+            return NotFound();
+        if(!result.Succeeded)
         {
-            ModelState.AddModelError(string.Empty, "Deposit failed. Card may be inactive or not found.");
+            ModelState.AddModelError(string.Empty, result.Error.ToMessage());
             return View(amountVM);
         }
         // navigate to a different view if needed, e.g., redirect to a success page
@@ -61,10 +63,11 @@ public class TransactionsController(ITransactionsService transactionsService):Co
             return Challenge();
 
         var result = await transactionsService.Withdraw(customerId, amountVM);
-
-        if(!result)
+        if(result.Error == ServiceError.NotFound)
+            return NotFound();
+        if(!result.Succeeded)
         {
-            ModelState.AddModelError(string.Empty, "Withdraw failed.");
+            ModelState.AddModelError(string.Empty, result.Error.ToMessage());
             return View(amountVM);
         }
         TempData["SuccessMessage"] = "Withdraw successful.";
@@ -91,13 +94,12 @@ public class TransactionsController(ITransactionsService transactionsService):Co
         if(string.IsNullOrEmpty(customerId))
             return Challenge();
 
-        try
+        var result = await transactionsService.Transfer(customerId, transferVM);
+        if(result.Error == ServiceError.NotFound)
+            return NotFound();
+        if(!result.Succeeded)
         {
-            await transactionsService.Transfer(customerId, transferVM);
-        }
-        catch (InvalidOperationException ex)
-        {
-            ModelState.AddModelError(string.Empty, ex.Message);
+            ModelState.AddModelError(string.Empty, result.Error.ToMessage());
             return View(transferVM);
         }
         TempData["SuccessMessage"] = "Transfer successful.";

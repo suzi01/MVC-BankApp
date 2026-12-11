@@ -98,53 +98,53 @@ public class CardsService(ApplicationDbContext context, IMapper mapper, IPasswor
         return mappedCard;
     }
 
-    public async Task<bool> UpdatePin(string customerId, int id, ChangePinVM changePin)
+    public async Task<ServiceResult> UpdatePin(string customerId, int id, ChangePinVM changePin)
     {
         var existingCard = await context.Cards
         .Include(c => c.User)
         .FirstOrDefaultAsync(c => c.Id == id && c.User.Id == customerId);
         if (existingCard == null )
         {
-            throw new InvalidOperationException("Card not found or does not belong to the customer");
+            return ServiceResult.Fail(ServiceError.NotFound);
         }
         if(existingCard.StatusTypeId != (int) CardStatusEnum.Active)
         {
-            throw new InvalidOperationException("Card is not active");
+            return ServiceResult.Fail(ServiceError.CardInactive);
         }
 
         if (pinHasher.VerifyHashedPassword(existingCard.User, existingCard.PinNumber, changePin.OldPin) == PasswordVerificationResult.Failed)
         {
-            throw new InvalidOperationException("Current PIN is incorrect");
+            return ServiceResult.Fail(ServiceError.WrongPin);
         }
         if (pinHasher.VerifyHashedPassword(existingCard.User, existingCard.PinNumber, changePin.NewPin) !=PasswordVerificationResult.Failed)
         {
-            throw new InvalidOperationException("New PIN cannot be the same as the old PIN");
+            return ServiceResult.Fail(ServiceError.SamePin);
         }
         existingCard.PinNumber = pinHasher.HashPassword(existingCard.User, changePin.NewPin);
         await context.SaveChangesAsync();
-        return true;
+        return ServiceResult.Success();
     }
 
-    public async Task<bool> DeleteCard(string customerId, int cardId)
+    public async Task<ServiceResult> DeleteCard(string customerId, int cardId)
     {
         var card = await context.Cards
             .Include(c => c.User)
             .FirstOrDefaultAsync(c => c.Id == cardId);
         if (card == null || card.User == null || card.User.Id != customerId)
         {
-            throw new InvalidOperationException("Card not found or does not belong to the customer");
+            return ServiceResult.Fail(ServiceError.NotFound);
         }
         if (card.StatusTypeId == (int) CardStatusEnum.Inactive)
         {
-            throw new InvalidOperationException("Card is already inactive");
+            return ServiceResult.Fail(ServiceError.CardInactive);
         }
         if(card.Balance > 0)
         {
-            throw new InvalidOperationException("Card cannot be deleted while it has a balance");
+            return ServiceResult.Fail(ServiceError.HasBalance);
         }
         card.StatusTypeId = (int) CardStatusEnum.Inactive;
         await context.SaveChangesAsync();
-        return true;
+        return ServiceResult.Success();
     }
     
 }
