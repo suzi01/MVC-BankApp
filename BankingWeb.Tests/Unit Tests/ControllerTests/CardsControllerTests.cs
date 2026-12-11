@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Moq;
 using System.Security.Claims;
 using BankingWeb.Core.Models.Card;
+using BankingWeb.Core.Services;
 using BankingWeb.Core.Services.Cards;
 using BankingWeb.Web.Controllers;
 using Microsoft.AspNetCore.Http;
@@ -48,17 +49,19 @@ public class CardsControllerTests
     }
 
     [Fact]
-    public async Task Create_RedirectsToCardConfirmation()
+    public async Task Create_RendersCardConfirmationWithPin()
     {
         _mockCardsService.Setup(s => s.CreateCard("something")).Returns(Task.FromResult(
-            new CreateCardVM() { Id = 1, AccountNumber = "12345678", CardNumber = "1234333", PinNumber = "1233"}
+            new CreateCardVM() { Id = 1, AccountNumber = "12345678", CardNumber = "4444", PinNumber = "1233"}
         ));
         var controller = CreateCardsController();
 
-        var result = await controller.Create() as RedirectToActionResult;
-        
-        Assert.IsType<RedirectToActionResult>(result);
-        Assert.Equal("CardConfirmation", result.ActionName);
+        var result = await controller.Create();
+
+        var viewResult = Assert.IsType<ViewResult>(result);
+        Assert.Equal("CardConfirmation", viewResult.ViewName);
+        var model = Assert.IsType<CreateCardVM>(viewResult.Model);
+        Assert.Equal("1233", model.PinNumber);
     }
 
 
@@ -122,7 +125,7 @@ public class CardsControllerTests
     {
         var changePinModel = new ChangePinVM() { Id = 1, OldPin = "1234", NewPin = "5678", ConfirmNewPin = "5678" };
 
-        _mockCardsService.Setup(s => s.UpdatePin("something", 1, changePinModel)).Returns(Task.FromResult(true));
+        _mockCardsService.Setup(s => s.UpdatePin("something", 1, changePinModel)).ReturnsAsync(ServiceResult.Success());
 
         var controller = CreateCardsController();
 
@@ -134,26 +137,26 @@ public class CardsControllerTests
     }
 
     [Fact]
-    public async Task ChangePin_AddsModelErrorWhenCardNotFound(){
+    public async Task ChangePin_ReturnsNotFoundWhenCardNotFound(){
         _mockCardsService.Setup(s => s.UpdatePin("something", 23, It.IsAny<ChangePinVM>()))
-               .Throws(new InvalidOperationException("duplicate"));
+               .ReturnsAsync(ServiceResult.Fail(ServiceError.NotFound));
 
         var changePinModel = new ChangePinVM() { Id = 23, OldPin = "1234", NewPin = "5678", ConfirmNewPin = "5678" };
 
         var controller = CreateCardsController();
 
-        await controller.ChangePin(changePinModel);
+        var result = await controller.ChangePin(changePinModel);
 
-        Assert.False(controller.ModelState.IsValid);
+        Assert.IsType<NotFoundResult>(result);
     }
 
     [Fact]
-    public async Task ChangePin_ReturnsInvalidExceptionForMismatchedPins()
+    public async Task ChangePin_AddsModelErrorForWrongPin()
     {
         var changePinModel = new ChangePinVM() { Id = 1, OldPin = "1234", NewPin = "5678", ConfirmNewPin = "0000" };
 
         _mockCardsService.Setup(s => s.UpdatePin("something", 1, It.IsAny<ChangePinVM>()))
-               .Throws(new InvalidOperationException("Mismatched pins"));
+               .ReturnsAsync(ServiceResult.Fail(ServiceError.WrongPin));
         
 
         var controller = CreateCardsController();
@@ -163,38 +166,10 @@ public class CardsControllerTests
         Assert.False(controller.ModelState.IsValid);
     }
 
-
-    [Fact]     
-    public async Task CardConfirmation_ReturnsViewWithCardDetails()
-    {
-        _mockCardsService.Setup(s => s.GetCardByCustomerAndCardId("something", 1)).Returns(Task.FromResult<CardDetailsVM?>(new CardDetailsVM() { Id = "1" }));
-
-        var controller = CreateCardsController();
-
-        var result = await controller.CardConfirmation(1);
-
-        var viewResult = Assert.IsType<ViewResult>(result);
-        var model = Assert.IsType<CardDetailsVM>(viewResult.Model);
-        Assert.Equal("1", model.Id);
-    }
-
-
-    [Fact]
-    public async Task CardConfirmation_ReturnsNotFoundForInvalidCardId()
-    {
-        _mockCardsService.Setup(s => s.GetCardByCustomerAndCardId("something", 999)).Returns(Task.FromResult<CardDetailsVM?>(null));
-
-        var controller = CreateCardsController();
-
-        var result = await controller.CardConfirmation(999);
-
-        Assert.IsType<NotFoundResult>(result);
-    }
-
     [Fact]
     public async Task Close_RedirectsToViewWhenSuccessful()
     {
-        _mockCardsService.Setup(s => s.DeleteCard("something", 1)).Returns(Task.FromResult(true));
+        _mockCardsService.Setup(s => s.DeleteCard("something", 1)).ReturnsAsync(ServiceResult.Success());
 
         var controller = CreateCardsController();
         
@@ -206,9 +181,9 @@ public class CardsControllerTests
     }
 
     [Fact]
-    public async Task Close_ReturnsInvalidExceptionForUnsuccessfulClose()
+    public async Task Close_RedirectsToDetailsWhenCardHasBalance()
     {
-        _mockCardsService.Setup(s => s.DeleteCard("something", 1)).Throws(new InvalidOperationException());
+        _mockCardsService.Setup(s => s.DeleteCard("something", 1)).ReturnsAsync(ServiceResult.Fail(ServiceError.HasBalance));
 
         var controller = CreateCardsController();
         

@@ -4,7 +4,7 @@ using BankingWeb.Tests.Integration_Tests.Helpers;
 namespace BankingWeb.Tests.Integration_Tests;
 
 [Collection("Database")]
-public class AccountsIntegrationTests(BankingWebApplicationFactory factory) : IClassFixture<BankingWebApplicationFactory>, IAsyncLifetime
+public class AccountsIntegrationTests(BankingWebApplicationFactory factory) : IAsyncLifetime
 {
     private readonly LoginVM _validLogin = new()
     {
@@ -82,23 +82,32 @@ public class AccountsIntegrationTests(BankingWebApplicationFactory factory) : IC
 
 
         var response = await client.PostAsync($"/Account/Login/", content);
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     [Fact]
     public async Task Account_LoginAfterFiveAttempts_LocksOut()
     {
         using var client = CreateClientHelper.CreateClient(_factory);
+        var customer = await new SeedData(_factory).SeedCustomerAsync(password:_validLogin.Password);
+        var token = await AntiforgeryHelper.GetTokenAsync(client, "/Account/Login");
         for (int i = 0; i < 5; i++)
         {
             await client.PostAsync($"/Account/Login/", new FormUrlEncodedContent(
                 [
+                    new KeyValuePair<string, string>("__RequestVerificationToken", token),
                     new KeyValuePair<string, string>("Password", "wrong"),
-                    new KeyValuePair<string, string>("Username", "wrong")
+                    new KeyValuePair<string, string>("Username", customer.UserName)
                 ]));
         }
-        var response = await client.GetAsync($"/Account/Login");
+        var response = await client.PostAsync($"/Account/Login/", new FormUrlEncodedContent(
+            [
+                new KeyValuePair<string, string>("__RequestVerificationToken", token),
+                new KeyValuePair<string, string>("Password", _validLogin.Password),
+                new KeyValuePair<string, string>("Username", customer.UserName)
+            ]));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("locked", await response.Content.ReadAsStringAsync());
     }
 
     [Fact]

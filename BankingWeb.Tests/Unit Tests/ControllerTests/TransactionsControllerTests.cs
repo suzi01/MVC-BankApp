@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using BankingWeb.Core.Models.Transaction;
+using BankingWeb.Core.Services;
 using BankingWeb.Core.Services.Transactions;
 using BankingWeb.Web.Controllers;
 using Microsoft.AspNetCore.Http;
@@ -24,7 +25,7 @@ public class TransactionsControllerTests
         var depositModel = new AmountVM() { Id = 1, Amount = 100 };
 
         _mockTransactionsService.Setup(s => s.Deposit("something", It.IsAny<AmountVM>()))
-               .Returns(Task.FromResult(true));
+               .ReturnsAsync(ServiceResult.Success());
 
         var controller = CreateTransactionsController();
 
@@ -40,7 +41,7 @@ public class TransactionsControllerTests
         var depositModel = new AmountVM() { Id = 1, Amount = 100 };
 
         _mockTransactionsService.Setup(s => s.Deposit("something", It.IsAny<AmountVM>()))
-               .Returns(Task.FromResult(false));
+               .ReturnsAsync(ServiceResult.Fail(ServiceError.CardInactive));
         var controller = CreateTransactionsController();
 
         await controller.Deposit(depositModel);
@@ -92,7 +93,7 @@ public class TransactionsControllerTests
         var withdrawModel = new AmountVM() { Id = 1, Amount = 100 };
 
         _mockTransactionsService.Setup(s => s.Withdraw("something", It.IsAny<AmountVM>()))
-               .Returns(Task.FromResult(true));
+               .ReturnsAsync(ServiceResult.Success());
 
         var controller = CreateTransactionsController();
 
@@ -133,7 +134,7 @@ public class TransactionsControllerTests
         var transferModel = new TransferVM() { Id = 1, Amount = 100, RecipientAccount = "43234543" };
 
         _mockTransactionsService.Setup(s => s.Transfer("something", It.IsAny<TransferVM>()))
-               .Returns(Task.FromResult(true));
+               .ReturnsAsync(ServiceResult.Success());
 
         var controller = CreateTransactionsController();
 
@@ -157,12 +158,12 @@ public class TransactionsControllerTests
     }
 
     [Fact]
-    public async Task Transfer_ReturnsInvalidExceptionWhenServiceFails()
+    public async Task Transfer_AddsModelErrorWhenServiceFails()
     {
         var transferModel = new TransferVM() { Id = 1, Amount = 100, RecipientAccount = "43234543" };
 
         _mockTransactionsService.Setup(s => s.Transfer("something", It.IsAny<TransferVM>()))
-               .Throws(new InvalidOperationException("Service failed"));
+               .ReturnsAsync(ServiceResult.Fail(ServiceError.InsufficientFunds));
 
         var controller = CreateTransactionsController();
 

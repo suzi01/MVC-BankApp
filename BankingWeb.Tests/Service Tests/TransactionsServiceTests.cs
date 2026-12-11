@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using MockQueryable.Moq;
 using Moq;
+using BankingWeb.Core.Services;
 using BankingWeb.Core.Services.Transactions;
 using BankingWeb.Data;
 
@@ -74,14 +75,14 @@ public class TransactionsServiceTests
 
         var result = await service.Deposit("something", NewAmountVM(1, 100));
 
-        Assert.True(result);
+        Assert.True(result.Succeeded);
         await using var verify = db.CreateContext();
         var card = await verify.Cards.AsNoTracking().FirstAsync(c => c.Id == 1);
         Assert.Equal(100m, card.Balance);
     }
 
     [Fact]
-    public async Task Deposit_ReturnsFalseIfCardInvalid()
+    public async Task Deposit_ReturnsNotFoundIfCardInvalid()
     {
         using var db = await SqliteTestDatabase.CreateAsync((1, "123456789", "something", 0m, 1));
         await using var context = db.CreateContext();
@@ -89,7 +90,7 @@ public class TransactionsServiceTests
 
         var result = await service.Deposit("something", NewAmountVM(id: 99));
 
-        Assert.False(result);
+        Assert.Equal(ServiceError.NotFound, result.Error);
         await using var verify = db.CreateContext();
         Assert.Empty(await verify.Transactions.ToListAsync());
     }
@@ -103,7 +104,7 @@ public class TransactionsServiceTests
 
         var result = await service.Withdraw("something", NewAmountVM(1, 100));
 
-        Assert.True(result);
+        Assert.True(result.Succeeded);
         await using var verify = db.CreateContext();
         Assert.Equal(400m, (await verify.Cards.AsNoTracking().FirstAsync(c => c.Id == 1)).Balance);
         var transaction = await verify.Transactions.AsNoTracking().SingleAsync();
@@ -113,7 +114,7 @@ public class TransactionsServiceTests
     }
 
     [Fact]
-    public async Task Withdraw_ReturnsFalseIfCardInvalid()
+    public async Task Withdraw_ReturnsNotFoundIfCardNotOwned()
     {
         using var db = await SqliteTestDatabase.CreateAsync((1, "123456789", "something", 500m, 1));
         await using var context = db.CreateContext();
@@ -121,13 +122,13 @@ public class TransactionsServiceTests
 
         var result = await service.Withdraw("someone-else", NewAmountVM(1, 100));
 
-        Assert.False(result);
+        Assert.Equal(ServiceError.NotFound, result.Error);
         await using var verify = db.CreateContext();
         Assert.Equal(500m, (await verify.Cards.AsNoTracking().FirstAsync(c => c.Id == 1)).Balance);
     }
 
     [Fact]
-    public async Task Withdraw_ReturnsFalseIfInsufficientFunds()
+    public async Task Withdraw_ReturnsInsufficientFundsIfBalanceTooLow()
     {
         using var db = await SqliteTestDatabase.CreateAsync((1, "123456789", "something", 50m, 1));
         await using var context = db.CreateContext();
@@ -135,13 +136,13 @@ public class TransactionsServiceTests
 
         var result = await service.Withdraw("something", NewAmountVM(1, 100));
 
-        Assert.False(result);
+        Assert.Equal(ServiceError.InsufficientFunds, result.Error);
         await using var verify = db.CreateContext();
         Assert.Equal(50m, (await verify.Cards.AsNoTracking().FirstAsync(c => c.Id == 1)).Balance);
     }
 
     [Fact]
-    public async Task Trasnfer_ReturnsTrueWithValidData()
+    public async Task Transfer_SucceedsWithValidData()
     {
         using var db = await SqliteTestDatabase.CreateAsync(
             (1, "123456789", "sender", 500m, 1),
@@ -151,7 +152,7 @@ public class TransactionsServiceTests
 
         var result = await service.Transfer("sender", NewTransferVM(1, "222222222", 100));
 
-        Assert.True(result);
+        Assert.True(result.Succeeded);
         await using var verify = db.CreateContext();
         var cards = await verify.Cards.AsNoTracking().ToListAsync();
         Assert.Equal(400m, cards.Single(c => c.Id == 1).Balance);
@@ -160,7 +161,7 @@ public class TransactionsServiceTests
     }
 
     [Fact]
-    public async Task Transfer_ThrowsInvalidExceptionIfCardInvalid()
+    public async Task Transfer_ReturnsNotFoundIfSourceCardNotOwned()
     {
         using var db = await SqliteTestDatabase.CreateAsync(
             (1, "123456789", "sender", 500m, 1),
@@ -168,12 +169,13 @@ public class TransactionsServiceTests
         await using var context = db.CreateContext();
         var service = new TransactionsService(context, Mapper);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            service.Transfer("someone-else", NewTransferVM(1, "222222222", 100)));
+        var result = await service.Transfer("someone-else", NewTransferVM(1, "222222222", 100));
+
+        Assert.Equal(ServiceError.NotFound, result.Error);
     }
 
     [Fact]
-    public async Task Transfer_ThrowsExceptionIfInsufficientFunds()
+    public async Task Transfer_ReturnsInsufficientFundsAndChangesNeitherBalance()
     {
         using var db = await SqliteTestDatabase.CreateAsync(
             (1, "123456789", "sender", 50m, 1),
@@ -181,15 +183,17 @@ public class TransactionsServiceTests
         await using var context = db.CreateContext();
         var service = new TransactionsService(context, Mapper);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            service.Transfer("sender", NewTransferVM(1, "222222222", 100)));
+        var result = await service.Transfer("sender", NewTransferVM(1, "222222222", 100));
 
+        Assert.Equal(ServiceError.InsufficientFunds, result.Error);
         await using var verify = db.CreateContext();
-        Assert.Equal(50m, (await verify.Cards.AsNoTracking().FirstAsync(c => c.Id == 1)).Balance);
+        var cards = await verify.Cards.AsNoTracking().ToListAsync();
+        Assert.Equal(50m, cards.Single(c => c.Id == 1).Balance);
+        Assert.Equal(0m, cards.Single(c => c.Id == 2).Balance);
     }
 
     [Fact]
-    public async Task Transfer_ThrowsExceptionIfACardIsInactive()
+    public async Task Transfer_ReturnsRecipientInactiveIfRecipientClosed()
     {
         using var db = await SqliteTestDatabase.CreateAsync(
             (1, "123456789", "sender", 500m, 1),
@@ -197,7 +201,8 @@ public class TransactionsServiceTests
         await using var context = db.CreateContext();
         var service = new TransactionsService(context, Mapper);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            service.Transfer("sender", NewTransferVM(1, "222222222", 100)));
+        var result = await service.Transfer("sender", NewTransferVM(1, "222222222", 100));
+
+        Assert.Equal(ServiceError.RecipientInactive, result.Error);
     }
 }

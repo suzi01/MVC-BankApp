@@ -1,11 +1,15 @@
 using System.Net;
 using BankingWeb.Core.Models.Transaction;
+using BankingWeb.Data;
 using BankingWeb.Tests.Integration_Tests.Helpers;
+using Xunit;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace BankingWeb.Tests.Integration_Tests;
 
 [Collection("Database")]
-public class TransactionsIntegrationTests(BankingWebApplicationFactory factory) : IClassFixture<BankingWebApplicationFactory>, IAsyncLifetime
+public class TransactionsIntegrationTests(BankingWebApplicationFactory factory) : IAsyncLifetime
 {
     private const string SeededCustomerId = "408aa945-3d84-4421-8342-7269ec64d949";
 
@@ -55,6 +59,27 @@ public class TransactionsIntegrationTests(BankingWebApplicationFactory factory) 
     
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
     }
+
+    [Fact]
+    public async Task Transactions_WhenMoneyDepositSucceeds_RedirectsToDetails()
+    {
+        using var client = CreateClientHelper.CreateClient(_factory,SeededCustomerId);
+        var card = await new SeedData(_factory).SeedCardAsync(balance: 0M);
+        var token = await AntiforgeryHelper.GetTokenAsync(client, "/Transactions/Deposit");
+        var content = new FormUrlEncodedContent(
+        [
+            new KeyValuePair<string, string>("__RequestVerificationToken", token),
+            new KeyValuePair<string, string>("Amount", "12.34"),
+            new KeyValuePair<string, string>("Id", card.Id.ToString())
+        ]);
+        var response = await client.PostAsync($"/Transactions/Deposit/{card.Id}", content);
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        //check balance updated
+        var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var updatedCard = await db.Cards.FirstOrDefaultAsync(c => c.Id == card.Id);
+        Assert.Equal(12.34M, updatedCard.Balance);
+    }
     
     [Fact]
     public async Task Transactions_WhenDepositModelIsInValid_ReturnsView()
@@ -76,7 +101,7 @@ public class TransactionsIntegrationTests(BankingWebApplicationFactory factory) 
     }
     
     [Fact]
-    public async Task Transactions_WhenDepositDataIsInValid_ReturnsView()
+    public async Task Transactions_DepositToAnotherCustomersCard_ReturnsNotFound()
     {
         using var client = CreateClientHelper.CreateClient(_factory,SeededCustomerId);
         var card = await new SeedData(_factory).SeedCardAsync();
@@ -92,7 +117,8 @@ public class TransactionsIntegrationTests(BankingWebApplicationFactory factory) 
     
         var response = await client.PostAsync($"/Transactions/Deposit/{card.Id}",  content);
     
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        // A card the customer doesn't own (or that doesn't exist) is a 404, so existence isn't revealed (PRD §6.2).
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
     
     [Fact]
@@ -146,7 +172,7 @@ public class TransactionsIntegrationTests(BankingWebApplicationFactory factory) 
     }
     
     [Fact]
-    public async Task Transactions_WhenWithdrawDataIsInValid_ReturnsView()
+    public async Task Transactions_WithdrawWithInsufficientFunds_ReturnsView()
     {
         using var client = CreateClientHelper.CreateClient(_factory,SeededCustomerId);
         var card = await new SeedData(_factory).SeedCardAsync(balance: 10M);
@@ -157,7 +183,7 @@ public class TransactionsIntegrationTests(BankingWebApplicationFactory factory) 
         [
             new KeyValuePair<string, string>("__RequestVerificationToken", token),
             new KeyValuePair<string, string>("Amount", "20"),
-            new KeyValuePair<string, string>("Id", (card.Id + 1).ToString())
+            new KeyValuePair<string, string>("Id", card.Id.ToString())
         ]);
     
         var response = await client.PostAsync($"/Transactions/Withdraw/{card.Id}",  content);

@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Identity;
 namespace BankingWeb.Tests.Integration_Tests;
 
 [Collection("Database")]
-public class CardsIntegrationTests(BankingWebApplicationFactory factory) : IClassFixture<BankingWebApplicationFactory>, IAsyncLifetime
+public class CardsIntegrationTests(BankingWebApplicationFactory factory) : IAsyncLifetime
 {
     private const string SeededCustomerId = "408aa945-3d84-4421-8342-7269ec64d949";
     
@@ -25,25 +25,29 @@ public class CardsIntegrationTests(BankingWebApplicationFactory factory) : IClas
 
     
     [Fact]
-    public async Task Cards_WhenNotLoggedIn_ReturnsUnauthorized()
+    public async Task Cards_WhenNotLoggedIn_RedirectsToLogin()
     {
         using var client = CreateClientHelper.CreateClient(_factory);
 
         var response = await client.GetAsync("/Cards");
 
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.StartsWith("/Account/Login", response.Headers.Location!.PathAndQuery);
     }
 
     [Fact]
-    public async Task Cards_CreateRedirectsToCardConfirmation()
+    public async Task Cards_Create_RendersConfirmationWithPinAndNoStore()
     {
         using var client = CreateClientHelper.CreateClient(_factory,SeededCustomerId);
         var token = await AntiforgeryHelper.GetTokenAsync(client, "/Cards");
 
         var response = await client.PostAsync("/Cards/Create", FormTokenHelper.FormWithToken(token));
 
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.Contains("/Cards/CardConfirmation/", response.Headers.Location!.ToString());
+        // Rendered directly from the POST: no redirect, so the PIN never appears in a URL.
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        var html = await response.Content.ReadAsStringAsync();
+        Assert.Contains("Your PIN is:", html);
     }
 
     [Fact]
@@ -71,6 +75,14 @@ public class CardsIntegrationTests(BankingWebApplicationFactory factory) : IClas
         using var client = CreateClientHelper.CreateClient(_factory,SeededCustomerId);
         
         var response = await client.GetAsync("/Cards/Details/25");
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Cards_CustomerWithWrongId_RereturnsNotFound()
+    {
+        using var client = CreateClientHelper.CreateClient(_factory,SeededCustomerId);
+        var response = await client.GetAsync("/Cards/Details/1");
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
@@ -179,7 +191,7 @@ public class CardsIntegrationTests(BankingWebApplicationFactory factory) : IClas
     }
 
     [Fact]
-    public async Task Cards_CloseWithInvalidData_RedirectsToDetailsView()
+    public async Task Cards_CloseUnknownCard_ReturnsNotFound()
     {
         var card = await new SeedData(_factory).SeedCardAsync();
         using var client = CreateClientHelper.CreateClient(_factory,SeededCustomerId);
@@ -187,7 +199,7 @@ public class CardsIntegrationTests(BankingWebApplicationFactory factory) : IClas
         var token = await AntiforgeryHelper.GetTokenAsync(client, "/Cards");
 
         var response = await client.PostAsync($"/Cards/Close/{card.Id + 1}", FormTokenHelper.FormWithToken(token));
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
 }

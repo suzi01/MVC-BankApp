@@ -65,6 +65,7 @@ public class SeedData(WebApplicationFactory<Program> factory)
             SecurityStamp = "b4722161-8dcc-4541-a573-0639fd292ec4",
             PasswordHash = passwordHash,
             EmailConfirmed = true,
+            LockoutEnabled = true,
             FirstName = firstname,
             LastName = lastname,
             DateOfBirth = dateOfBirth ?? DateOnly.FromDateTime(DateTime.UtcNow),

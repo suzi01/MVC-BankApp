@@ -1,6 +1,7 @@
 using AutoMapper;
 using BankingWeb.Core.MappingProfiles;
 using BankingWeb.Core.Models.Card;
+using BankingWeb.Core.Services;
 using BankingWeb.Core.Services.Cards;
 using BankingWeb.Data;
 using Microsoft.AspNetCore.Identity;
@@ -11,8 +12,7 @@ using Moq;
 
 namespace BankingWeb.Tests.Service_Tests;
 
-[Collection("Database")]
-public class CardServiceTests: IClassFixture<BankingWebApplicationFactory>
+public class CardServiceTests
 {
     private static readonly IMapper Mapper = new MapperConfiguration(cfg => cfg.AddProfile<AutoMapperProfile>(), NullLoggerFactory.Instance).CreateMapper();
 
@@ -109,7 +109,7 @@ public class CardServiceTests: IClassFixture<BankingWebApplicationFactory>
     }
 
     [Fact]
-    public async Task UpdatePin_ReturnsTrueOnSuccess()
+    public async Task UpdatePin_SucceedsWithCorrectPin()
     {
         // Arrange
         var customer = new Customer { Id = "something" };
@@ -123,21 +123,21 @@ public class CardServiceTests: IClassFixture<BankingWebApplicationFactory>
         var result = await service.UpdatePin("something", 1, changePin);
 
         // Assert
-        Assert.True(result);
+        Assert.True(result.Succeeded);
     }
 
     [Fact]
-    public async Task UpdatePin_ThrowsIfCardNotFound()
+    public async Task UpdatePin_ReturnsNotFoundIfCardNotOwned()
     {
         // Arrange
         var (service, _) = Arrange(new List<Card> { NewCard(4, "something-else") });
 
         // Act & Assert
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.UpdatePin("something", 1, NewChangePin()));
+        Assert.Equal(ServiceError.NotFound, (await service.UpdatePin("something", 1, NewChangePin())).Error);
     }
 
     [Fact]
-    public async Task UpdatePin_ThrowsIfPinInvalid()
+    public async Task UpdatePin_ReturnsWrongPinIfCurrentPinIncorrect()
     {
         // Arrange
         var customer = new Customer { Id = "something" };
@@ -147,21 +147,21 @@ public class CardServiceTests: IClassFixture<BankingWebApplicationFactory>
             hasher);
 
         // Act & Assert
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.UpdatePin("something", 1, NewChangePin()));
+        Assert.Equal(ServiceError.WrongPin, (await service.UpdatePin("something", 1, NewChangePin())).Error);
     }
 
     [Fact]
-    public async Task UpdatePin_ThrowsIfCardIsInactive()
+    public async Task UpdatePin_ReturnsCardInactiveIfCardIsInactive()
     {
         // Arrange
         var (service, _) = Arrange(new List<Card> { NewCard(1, "something", CardStatusEnum.Inactive, pinNumber: "0000") });
 
         // Act & Assert
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.UpdatePin("something", 1, NewChangePin()));
+        Assert.Equal(ServiceError.CardInactive, (await service.UpdatePin("something", 1, NewChangePin())).Error);
     }
 
     [Fact]
-    public async Task DeleteCard_ReturnsTrueOnSuccess()
+    public async Task DeleteCard_SucceedsWithZeroBalance()
     {
         // Arrange
         var (service, _) = Arrange(new List<Card> { NewCard(1, "something", balance: 0M, pinNumber: "0000") });
@@ -170,37 +170,60 @@ public class CardServiceTests: IClassFixture<BankingWebApplicationFactory>
         var result = await service.DeleteCard("something", 1);
 
         // Assert
-        Assert.True(result);
+        Assert.True(result.Succeeded);
     }
 
     [Fact]
-    public async Task DeleteCard_ThrowsIfCardNotFound()
+    public async Task DeleteCard_ReturnsNotFoundIfCardNotOwned()
     {
         // Arrange
         var (service, _) = Arrange(new List<Card> { NewCard(2, "something-else", pinNumber: "0000") });
 
         // Act & Assert
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.DeleteCard("something", 1));
+        Assert.Equal(ServiceError.NotFound, (await service.DeleteCard("something", 1)).Error);
     }
 
     [Fact]
-    public async Task DeleteCard_ThrowsIfCardIsInactive()
+    public async Task DeleteCard_ReturnsCardInactiveIfAlreadyClosed()
     {
         // Arrange
         var (service, _) = Arrange(new List<Card> { NewCard(1, "something", CardStatusEnum.Inactive, pinNumber: "0000") });
 
         // Act & Assert
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.DeleteCard("something", 1));
+        Assert.Equal(ServiceError.CardInactive, (await service.DeleteCard("something", 1)).Error);
     }
 
     [Fact]
-    public async Task DeleteCard_ThrowsIfCardHasBalance()
+    public async Task DeleteCard_ReturnsHasBalanceIfBalanceNotZero()
     {
         // Arrange
         var (service, _) = Arrange(new List<Card> { NewCard(1, "something", balance: 100M, pinNumber: "0000") });
 
         // Act & Assert
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.DeleteCard("something", 1));
+        Assert.Equal(ServiceError.HasBalance, (await service.DeleteCard("something", 1)).Error);
+    }
+
+    // Needs a real schema: the mocked context has no indexes, so it would accept the duplicate.
+    [Fact]
+    public async Task SaveCard_WithDuplicateCardNumber_IsRejectedByUniqueIndex()
+    {
+        // Arrange: seed card 1, whose CardNumber is "0000000000000001"
+        using var database = await SqliteTestDatabase.CreateAsync((1, "12345678", "customer-1", 0M, (int)CardStatusEnum.Active));
+        await using var context = database.CreateContext();
+
+        context.Cards.Add(new Card
+        {
+            CardNumber = "0000000000000001", // same as the seeded card
+            AccountNumber = "87654321",      // different, so only CardNumber clashes
+            StatusTypeId = (int)CardStatusEnum.Active,
+            CreatedDateTime = DateTime.UtcNow,
+            Balance = 0M,
+            UserId = "customer-1",
+            AccountId = 1
+        });
+
+        // Act & Assert
+        await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
     }
 
 }
