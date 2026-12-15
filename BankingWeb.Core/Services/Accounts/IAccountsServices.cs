@@ -10,4 +10,8 @@ public interface IAccountsServices
     Task<SignInResult> LoginUser(LoginVM model);
     
     Task LogoutUser();
+    Task<IdentityResult> ChangePassword(ChangePasswordVM model, string CustomerId);
+
+    Task<ServiceResult> CloseAccount(string customerId);
+    
 }

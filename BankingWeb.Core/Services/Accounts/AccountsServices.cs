@@ -56,4 +56,39 @@ public class AccountsServices(UserManager<Customer> userManager, SignInManager<C
     {
         await signInManager.SignOutAsync();
     }
+
+    public async Task<IdentityResult> ChangePassword(ChangePasswordVM model, string customerId)
+    {
+        var user = await userManager.FindByIdAsync(customerId);
+        if(user == null){ 
+            return IdentityResult.Failed(); 
+        }
+        var result = await userManager.ChangePasswordAsync(user, model.OldPassword, model.NewPassword); 
+        if(result.Succeeded)
+        {
+            await signInManager.RefreshSignInAsync(user);
+        }
+        return result;
+    }
+
+    public async Task<ServiceResult> CloseAccount(string customerId)
+    {
+        var user = await userManager.FindByIdAsync(customerId);
+        if(user != null)
+        {
+            var account = context.Accounts.FirstOrDefault(a => a.UserId == user.Id);
+            if(account == null)
+            {
+                return ServiceResult.Fail(ServiceError.NotFound);
+            }
+            var validCards = account?.Cards?.Where(c => c.StatusTypeId == (int)CardStatusEnum.Active && c.Balance == 0);
+            if(validCards?.Any() != true) 
+            {
+                return ServiceResult.Fail(ServiceError.Invalid);
+            }
+            foreach(var card in validCards)
+                card.StatusTypeId = (int)CardStatusEnum.Inactive;
+        }
+        return ServiceResult.Success();
+    }
 }

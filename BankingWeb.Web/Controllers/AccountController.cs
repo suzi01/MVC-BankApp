@@ -1,6 +1,6 @@
+using System.Security.Claims;
 using BankingWeb.Core.Models.Account;
 using BankingWeb.Core.Services.Accounts;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 
 
@@ -80,5 +80,50 @@ public class AccountController(IAccountsServices accountsServices):Controller
     {
         await accountsServices.LogoutUser();
         return RedirectToAction("Index", "Home");
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> ChangePassword()
+    {
+        return View(new ChangePasswordVM());
+    }
+
+
+    [HttpPost]
+    public async Task<IActionResult> ChangePassword(ChangePasswordVM model)
+    {
+        if(!ModelState.IsValid)
+        {
+            return View(model);
+        }
+        var customerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrEmpty(customerId))
+        {
+            return Challenge();
+        }
+
+        var result = await accountsServices.ChangePassword(model, customerId);
+        if(!result.Succeeded)
+        {
+            ModelState.AddModelError("", "Error changing password");
+            return View(model);
+        }
+        return RedirectToAction("PasswordChangedSuccess");
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> CloseAccount()
+    {
+        var customerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrEmpty(customerId)) 
+        {
+            return Challenge();
+        }
+        var result = await accountsServices.CloseAccount(customerId);
+        if(!result.Succeeded)
+        {
+            ModelState.AddModelError("", "Error closing account");
+        }
+        return RedirectToAction("Index", "Cards");
     }
 }
