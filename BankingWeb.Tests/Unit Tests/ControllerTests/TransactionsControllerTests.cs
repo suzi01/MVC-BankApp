@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using BankingWeb.Core.Models;
 using BankingWeb.Core.Models.Transaction;
 using BankingWeb.Core.Services;
 using BankingWeb.Core.Services.Transactions;
@@ -174,15 +175,16 @@ public class TransactionsControllerTests
     [Fact]
     public async Task History_ReturnsViewWithTransactions()
     {
-        _mockTransactionsService.Setup(s => s.GetTransactions(1, "something"))
-               .ReturnsAsync(new List<TransactionsVM>()
-               {
-                   new TransactionsVM() { Date = DateTime.Now, Amount = 100, Type = "Deposit", Description = "Initial deposit", BalanceAfter = 100M }
-               });
+        _mockTransactionsService.Setup(s => s.GetTransactions(1, "something", null, null,null))
+               .ReturnsAsync( new PaginatedList<TransactionsVM>(
+                  [new() { Date = DateTime.Now, Amount = 100, Type = "Deposit", Description = "Initial deposit", BalanceAfter = 100M }],
+                  1,
+                  1
+               ));
         
         var controller = CreateTransactionsController();
 
-        var result = await controller.History(1);
+        var result = await controller.History(1, null, null, null);
 
         Assert.IsType<ViewResult>(result);
     }

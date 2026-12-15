@@ -107,13 +107,13 @@ public class TransactionsController(ITransactionsService transactionsService):Co
     }
     
     [HttpGet]
-    public async Task<IActionResult> History(int id)
+    public async Task<IActionResult> History(int id, TransactionTypeEnum? type, DateTime? from, DateTime? to)
     {
         var customerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if(string.IsNullOrEmpty(customerId))
             return Challenge();
 
-        var transactions = await transactionsService.GetTransactions( id, customerId);
+        var transactions = await transactionsService.GetTransactions( id, customerId, type, from, to);
         return View(transactions);
     }
 }

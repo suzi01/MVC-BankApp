@@ -51,9 +51,9 @@ public class TransactionsServiceTests
             NewTransaction(3,3)
         });
 
-        var result = await service.GetTransactions(2,"2");
+        var result = await service.GetTransactions(2,"2", null, null,null);
         Assert.NotNull(result);
-        Assert.Equal(2, result.Count());
+        Assert.Equal(2, result.Items.Count());
     }
 
     [Fact]
@@ -62,8 +62,8 @@ public class TransactionsServiceTests
         var (service, _) = Arrange(new List<Transaction> {
             NewTransaction(1,2,1,"2")
         });
-        var result = await service.GetTransactions(2,"3");
-        Assert.Empty(result);
+        var result = await service.GetTransactions(2,"3", null, null,null);
+        Assert.Empty(result.Items);
     }
 
     [Fact]

@@ -1,13 +1,16 @@
-@model IEnumerable<BankingWeb.Core.Models.Transaction.TransactionsVM>
+@model PaginatedList<BankingWeb.Core.Models.Transaction.TransactionsVM>
+@* https://blog.devgenius.io/building-a-net-core-web-application-with-entity-framework-core-and-pagination-b97e1ae8bb8a *@
+
+@{ ViewData["Title"] = "Transaction History"; }
 
 <h1>Your transactions</h1>
-@if (!Model.Any())
+@if (!Model.Items.Any())
 {
     <p>No transactions found.</p>
 }
 else
 {
-    @foreach (var transaction in Model)
+    @foreach (var transaction in Model.Items)
     {
         <div>
             <p>@transaction.Date.ToLocalTime().ToString("g")</p>
@@ -17,5 +20,44 @@ else
             <p>@transaction.BalanceAfter.ToString("C")</p>
         </div>
     }
+    <div>
+        Page @Model.PageIndex of @Model.TotalPages
+    </div>
+    <nav>
+        <ul>
+            @if(Model.HasPrevious)
+            {
+                <li>
+                    <a aria-label="Previous" asp-route-page="@(Model.PageIndex - 1)">Previous</a>
+                    <span aria-hidden="true">&laquo;</span>
+                </li>
+            }
+            else
+            {
+                <li class="disabled">
+                    <span>&laquo;</span>
+                </li>
+            }
+            @for (var i = 1; i <= Model.TotalPages; i++)
+            {
+                <li>
+                    <a asp-route-page="@i">@i</a>
+                </li>
+            }
+            @if(Model.HasNext)
+            {
+                <li>
+                    <a aria-label="Next" asp-route-page="@(Model.PageIndex + 1)">Next</a>
+                    <span aria-hidden="true">&raquo;</span>
+                </li>
+            }
+            else
+            {
+                <li class="disabled">
+                    <span>&raquo;</span>
+                </li>
+            }
+        </ul>
+    </nav>
 }
 <a asp-controller="Cards" asp-action="Details" asp-route-id="@Context.Request.RouteValues["id"]">Back to details</a>

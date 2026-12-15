@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using BankingWeb.Core.Models.Transaction;
 using BankingWeb.Core.Services.Cards;
 using BankingWeb.Data;
+using BankingWeb.Core.Models;
 
 
 namespace BankingWeb.Core.Services.Transactions;
@@ -15,14 +16,23 @@ public class TransactionsService(ApplicationDbContext context, IMapper mapper) :
         return transactions;
     }
 
-    public async Task<IEnumerable<TransactionsVM>> GetTransactions( int id, string customerId)
+    public async Task<PaginatedList<TransactionsVM>> GetTransactions( int id, string customerId, TransactionTypeEnum? type, DateTime? from, DateTime? to, bool ascending = true, int page = 1, int pageSize = 10)
     {
         var transactions = await context.Transactions
             .Where(t => t.Card.Id == id && t.Card.User.Id == customerId)
             .OrderByDescending(t => t.TransactionDate).Reverse()
+            .Where(t => type == null || t.TransactionTypeId == (int)type)
+            .Where(t => from == null || t.TransactionDate >= from)
+            .Where(t => to == null || t.TransactionDate <= to)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
             .ToListAsync();
+
+        if(!ascending) transactions.Reverse();
         var mappedTransactions = mapper.Map<IEnumerable<TransactionsVM>>(transactions);
-        return mappedTransactions;
+        var totalTransactions = transactions.Count;
+        var totalPages = (int)Math.Ceiling((double)totalTransactions / pageSize);
+        return new PaginatedList<TransactionsVM>(mappedTransactions, page, totalPages);
     }
 
     // Finds the customer's card and checks it can be used. Returns null if it can.
