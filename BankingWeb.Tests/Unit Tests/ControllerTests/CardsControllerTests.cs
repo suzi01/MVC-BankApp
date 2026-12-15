@@ -78,19 +78,7 @@ public class CardsControllerTests
                 CardStatus = "Active"
 
             }));
-        var controller = new CardsController(_mockCardsService.Object)
-        {
-            ControllerContext = new ControllerContext
-            {
-                HttpContext = new DefaultHttpContext()
-                {
-                    User = new ClaimsPrincipal(new ClaimsIdentity(new Claim[]
-                    {
-                        new(ClaimTypes.NameIdentifier, "something")
-                    }, "mock"))
-                }
-            }
-        };
+        var controller = CreateCardsController();
 
         var result = await controller.Details(1);
 
