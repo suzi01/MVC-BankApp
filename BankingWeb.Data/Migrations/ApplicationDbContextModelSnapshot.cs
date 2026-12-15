@@ -17,12 +17,12 @@ namespace BankingWeb.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.13")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
-            modelBuilder.Entity("Banking.Web.Data.Account", b =>
+            modelBuilder.Entity("BankingWeb.Data.Account", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -49,7 +49,7 @@ namespace BankingWeb.Data.Migrations
                     b.ToTable("Accounts");
                 });
 
-            modelBuilder.Entity("Banking.Web.Data.Card", b =>
+            modelBuilder.Entity("BankingWeb.Data.Card", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -77,7 +77,10 @@ namespace BankingWeb.Data.Migrations
                     b.Property<DateTime>("CreatedDateTime")
                         .HasColumnType("datetime2");
 
-                    b.Property<decimal?>("Limit")
+                    b.Property<bool>("IsBlocked")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal>("Limit")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
@@ -109,47 +112,7 @@ namespace BankingWeb.Data.Migrations
                     b.ToTable("Cards");
                 });
 
-            modelBuilder.Entity("Banking.Web.Data.Configurations.TransactionType", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-
-                    b.Property<string>("Type")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("nvarchar(50)");
-
-                    b.HasKey("Id");
-
-                    b.ToTable("TransactionType");
-
-                    b.HasData(
-                        new
-                        {
-                            Id = 1,
-                            Type = "Deposit"
-                        },
-                        new
-                        {
-                            Id = 2,
-                            Type = "Withdrawal"
-                        },
-                        new
-                        {
-                            Id = 3,
-                            Type = "TransferIn"
-                        },
-                        new
-                        {
-                            Id = 4,
-                            Type = "TransferOut"
-                        });
-                });
-
-            modelBuilder.Entity("Banking.Web.Data.Customer", b =>
+            modelBuilder.Entity("BankingWeb.Data.Customer", b =>
                 {
                     b.Property<string>("Id")
                         .HasColumnType("nvarchar(450)");
@@ -269,7 +232,7 @@ namespace BankingWeb.Data.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Banking.Web.Data.Status", b =>
+            modelBuilder.Entity("BankingWeb.Data.Status", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -299,7 +262,7 @@ namespace BankingWeb.Data.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Banking.Web.Data.Transaction", b =>
+            modelBuilder.Entity("BankingWeb.Data.Transaction", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -335,6 +298,46 @@ namespace BankingWeb.Data.Migrations
                     b.HasIndex("TransactionTypeId");
 
                     b.ToTable("Transactions");
+                });
+
+            modelBuilder.Entity("BankingWeb.Data.TransactionType", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("TransactionType");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Type = "Deposit"
+                        },
+                        new
+                        {
+                            Id = 2,
+                            Type = "Withdrawal"
+                        },
+                        new
+                        {
+                            Id = 3,
+                            Type = "TransferIn"
+                        },
+                        new
+                        {
+                            Id = 4,
+                            Type = "TransferOut"
+                        });
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole", b =>
@@ -493,15 +496,15 @@ namespace BankingWeb.Data.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
-            modelBuilder.Entity("Banking.Web.Data.Account", b =>
+            modelBuilder.Entity("BankingWeb.Data.Account", b =>
                 {
-                    b.HasOne("Banking.Web.Data.Status", "StatusType")
+                    b.HasOne("BankingWeb.Data.Status", "StatusType")
                         .WithMany()
                         .HasForeignKey("StatusTypeId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.HasOne("Banking.Web.Data.Customer", "User")
+                    b.HasOne("BankingWeb.Data.Customer", "User")
                         .WithMany("Accounts")
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -512,21 +515,21 @@ namespace BankingWeb.Data.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("Banking.Web.Data.Card", b =>
+            modelBuilder.Entity("BankingWeb.Data.Card", b =>
                 {
-                    b.HasOne("Banking.Web.Data.Account", "Account")
+                    b.HasOne("BankingWeb.Data.Account", "Account")
                         .WithMany("Cards")
                         .HasForeignKey("AccountId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("Banking.Web.Data.Status", "StatusType")
+                    b.HasOne("BankingWeb.Data.Status", "StatusType")
                         .WithMany()
                         .HasForeignKey("StatusTypeId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.HasOne("Banking.Web.Data.Customer", "User")
+                    b.HasOne("BankingWeb.Data.Customer", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -539,15 +542,15 @@ namespace BankingWeb.Data.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("Banking.Web.Data.Transaction", b =>
+            modelBuilder.Entity("BankingWeb.Data.Transaction", b =>
                 {
-                    b.HasOne("Banking.Web.Data.Card", "Card")
+                    b.HasOne("BankingWeb.Data.Card", "Card")
                         .WithMany()
                         .HasForeignKey("CardId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.HasOne("Banking.Web.Data.Configurations.TransactionType", "TransactionType")
+                    b.HasOne("BankingWeb.Data.TransactionType", "TransactionType")
                         .WithMany()
                         .HasForeignKey("TransactionTypeId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -569,7 +572,7 @@ namespace BankingWeb.Data.Migrations
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<string>", b =>
                 {
-                    b.HasOne("Banking.Web.Data.Customer", null)
+                    b.HasOne("BankingWeb.Data.Customer", null)
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -578,7 +581,7 @@ namespace BankingWeb.Data.Migrations
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<string>", b =>
                 {
-                    b.HasOne("Banking.Web.Data.Customer", null)
+                    b.HasOne("BankingWeb.Data.Customer", null)
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -593,7 +596,7 @@ namespace BankingWeb.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.HasOne("Banking.Web.Data.Customer", null)
+                    b.HasOne("BankingWeb.Data.Customer", null)
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -602,19 +605,19 @@ namespace BankingWeb.Data.Migrations
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<string>", b =>
                 {
-                    b.HasOne("Banking.Web.Data.Customer", null)
+                    b.HasOne("BankingWeb.Data.Customer", null)
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Banking.Web.Data.Account", b =>
+            modelBuilder.Entity("BankingWeb.Data.Account", b =>
                 {
                     b.Navigation("Cards");
                 });
 
-            modelBuilder.Entity("Banking.Web.Data.Customer", b =>
+            modelBuilder.Entity("BankingWeb.Data.Customer", b =>
                 {
                     b.Navigation("Accounts");
                 });

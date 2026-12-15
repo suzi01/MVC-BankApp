@@ -21,7 +21,9 @@ public class Card : BaseEntity
     [Precision(18, 2)]
     public decimal Balance { get; set; }
     [Precision(18, 2)]
-    public decimal? Limit { get; set; }
+    public decimal Limit { get; set; } = 100M;
+
+    public bool IsBlocked { get; set; } = false;
     public string UserId { get; set; }
     public Customer User { get; set; }
     [Required]
