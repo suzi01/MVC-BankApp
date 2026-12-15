@@ -16,7 +16,8 @@ public class AutoMapperProfile:Profile
         CreateMap<Card, CardDetailsVM>()
         .ForMember(d => d.CardBalance, o => o.MapFrom(s => s.Balance.ToString("C")))
         .ForMember(d => d.CardStatus, o => o.MapFrom(s => ((CardStatusEnum)s.StatusTypeId).ToString()))
-        .ForMember(d => d.CardNumber, o => o.MapFrom(s => s.CardNumber.Substring(s.CardNumber.Length - 4)));
+        .ForMember(d => d.CardNumber, o => o.MapFrom(s => s.CardNumber.Substring(s.CardNumber.Length - 4)))
+        .ForMember(d => d.CardLimit, o => o.MapFrom(s => s.Limit.ToString("C")));
         CreateMap<Card, CreateCardVM>()
         .ForMember(d => d.CardNumber, o => o.MapFrom(s => s.CardNumber.Substring(s.CardNumber.Length - 4)));
 
