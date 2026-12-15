@@ -1,6 +1,7 @@
 using System.Reflection;
 using BankingWeb.Core.Services.Accounts;
 using BankingWeb.Core.Services.Cards;
+using BankingWeb.Core.Services.Customers;
 using BankingWeb.Core.Services.Transactions;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -14,6 +15,7 @@ public static class BankingWebCoreServicesRegistration
         services.AddScoped<ITransactionsService, TransactionsService > ();
         services.AddScoped<ICardsService, CardsService>();
         services.AddScoped<IAccountsServices, AccountsServices>();
+        services.AddScoped<ICustomerServices, CustomerServices>();
         return services;
     }
 }

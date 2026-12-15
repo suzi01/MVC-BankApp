@@ -1,6 +1,7 @@
 using AutoMapper;
 using BankingWeb.Core.Models.Account;
 using BankingWeb.Core.Models.Card;
+using BankingWeb.Core.Models.Customer;
 using BankingWeb.Core.Models.Transaction;
 using BankingWeb.Core.Services.Cards;
 using BankingWeb.Core.Services.Transactions;
@@ -26,5 +27,12 @@ public class AutoMapperProfile:Profile
 
         CreateMap<RegisterVM,Customer>()
         .ForMember(d => d.UserName, o => o.MapFrom(s => s.Email));
+
+        CreateMap<UpdateDetailsVM, Customer>()
+        .ForAllMembers(o => o.Condition((src, dest, srcMember) => 
+        srcMember is not null && 
+        (srcMember is not string s || string.IsNullOrWhiteSpace(s))));
+
+        CreateMap<Customer, CustomerDetailsVM>();
     }
 }

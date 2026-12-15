@@ -12,8 +12,6 @@ using Testcontainers.MsSql;
 namespace BankingWeb.Tests;
 
 // Starts a throwaway SQL Server container for the test run (PRD §6.8), migrates it, and points the app at it.
-// Shared by every class in the "Database" collection (see DatabaseCollection), so the container starts once per run.
-// Needs Docker running. On Apple Silicon, Docker Desktop needs "Use Rosetta for x86_64/amd64 emulation".
 public class BankingWebApplicationFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     private readonly MsSqlContainer _sqlServer = new MsSqlBuilder()
@@ -50,6 +48,7 @@ public class BankingWebApplicationFactory : WebApplicationFactory<Program>, IAsy
             {
                 options.DefaultScheme = TestAuthHandler.SchemeName;
                 options.DefaultAuthenticateScheme = TestAuthHandler.SchemeName;
+                options.DefaultForbidScheme = TestAuthHandler.SchemeName;
                 options.DefaultChallengeScheme = IdentityConstants.ApplicationScheme;
             })
             .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(

@@ -2,6 +2,7 @@ using BankingWeb.Core.MappingProfiles;
 using BankingWeb.Core.Services.Accounts;
 using BankingWeb.Core.Services.Cards;
 using BankingWeb.Core.Services.Transactions;
+using BankingWeb.Core.Services.Customers;
 using BankingWeb.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -25,6 +26,7 @@ builder.Services.AddAutoMapper(cfg => { }, typeof(AutoMapperProfile));
 builder.Services.AddScoped<ITransactionsService, TransactionsService>();
 builder.Services.AddScoped<ICardsService, CardsService>();
 builder.Services.AddScoped<IAccountsServices, AccountsServices>();
+builder.Services.AddScoped<ICustomerServices, CustomerServices>();
 
 builder.Services.Configure<IdentityOptions>(options =>
 {
