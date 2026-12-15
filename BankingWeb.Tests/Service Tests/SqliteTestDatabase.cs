@@ -19,14 +19,23 @@ public sealed class SqliteTestDatabase : IDisposable
 
     public ApplicationDbContext CreateContext() => new(Options);
 
+    public sealed record CardSeed(
+        int CardId,
+        string AccountNumber,
+        string CustomerId,
+        decimal Balance,
+        int StatusId,
+        bool IsBlocked = false,
+        decimal Limit = 100M);
+
     public static async Task<SqliteTestDatabase> CreateAsync(
-        params (int cardId, string accountNumber, string customerId, decimal balance, int statusId)[] cards)
+        params CardSeed[] cards)
     {
         var database = new SqliteTestDatabase();
         await using var seed = database.CreateContext();
         await seed.Database.EnsureCreatedAsync();
 
-        foreach (var customerId in cards.Select(c => c.customerId).Distinct())
+        foreach (var customerId in cards.Select(c => c.CustomerId).Distinct())
         {
             seed.Users.Add(new Customer
             {
@@ -36,13 +45,13 @@ public sealed class SqliteTestDatabase : IDisposable
         }
         foreach (var c in cards)
         {
-            var account = new Account { Id = c.cardId, UserId = c.customerId, StatusTypeId = 1, CreatedAt = DateTime.UtcNow };
+            var account = new Account { Id = c.CardId, UserId = c.CustomerId, StatusTypeId = 1, CreatedAt = DateTime.UtcNow };
             seed.Accounts.Add(account);
             seed.Cards.Add(new Card
             {
-                Id = c.cardId, AccountNumber = c.accountNumber, CardNumber = $"{c.cardId:D16}",
-                StatusTypeId = c.statusId, CreatedDateTime = DateTime.UtcNow, Balance = c.balance,
-                UserId = c.customerId, AccountId = account.Id, Account = account
+                Id = c.CardId, AccountNumber = c.AccountNumber, CardNumber = $"{c.CardId:D16}", 
+                StatusTypeId = c.StatusId, CreatedDateTime = DateTime.UtcNow, Balance = c.Balance,
+                UserId = c.CustomerId, AccountId = account.Id, Account = account, IsBlocked = c.IsBlocked, Limit = c.Limit
             });
         }
         await seed.SaveChangesAsync();

@@ -11,4 +11,5 @@ public interface ITransactionsService
     Task<ServiceResult> Deposit(string customerId, AmountVM amountVM);
     Task<ServiceResult> Withdraw(string customerId, AmountVM amountVM);
     Task<ServiceResult> Transfer(string customerId, TransferVM transferVM);
+    Task<decimal> GetLimit(string customerId);
 }

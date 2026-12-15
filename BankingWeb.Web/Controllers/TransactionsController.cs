@@ -10,6 +10,13 @@ namespace BankingWeb.Web.Controllers;
 [Authorize]
 public class TransactionsController(ITransactionsService transactionsService):Controller
 {
+    
+    private async Task<decimal> GetLimit(string customerId)
+    {
+        return await transactionsService.GetLimit(customerId);
+    }
+
+
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Deposit(AmountVM amountVM)
@@ -27,7 +34,8 @@ public class TransactionsController(ITransactionsService transactionsService):Co
             return NotFound();
         if(!result.Succeeded)
         {
-            ModelState.AddModelError(string.Empty, result.Error.ToMessage());
+            var limit = await GetLimit(customerId);
+            ModelState.AddModelError(string.Empty, result.Error.ToMessage(limit));
             return View(amountVM);
         }
         // navigate to a different view if needed, e.g., redirect to a success page
@@ -67,7 +75,8 @@ public class TransactionsController(ITransactionsService transactionsService):Co
             return NotFound();
         if(!result.Succeeded)
         {
-            ModelState.AddModelError(string.Empty, result.Error.ToMessage());
+            var limit = await GetLimit(customerId);
+            ModelState.AddModelError(string.Empty, result.Error.ToMessage(limit));
             return View(amountVM);
         }
         TempData["SuccessMessage"] = "Withdraw successful.";
@@ -99,7 +108,8 @@ public class TransactionsController(ITransactionsService transactionsService):Co
             return NotFound();
         if(!result.Succeeded)
         {
-            ModelState.AddModelError(string.Empty, result.Error.ToMessage());
+            var limit = await GetLimit(customerId);
+            ModelState.AddModelError(string.Empty, result.Error.ToMessage(limit));
             return View(transferVM);
         }
         TempData["SuccessMessage"] = "Transfer successful.";

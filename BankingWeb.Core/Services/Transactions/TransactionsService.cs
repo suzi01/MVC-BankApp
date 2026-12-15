@@ -10,10 +10,34 @@ namespace BankingWeb.Core.Services.Transactions;
 
 public class TransactionsService(ApplicationDbContext context, IMapper mapper) : ITransactionsService
 {
+     // Finds the customer's card and checks it can be used. Returns null if it can.
+    private async Task<ServiceResult?> CheckOwnActiveCard(string customerId, int cardId)
+    {
+        var card = await context.Cards.AsNoTracking()
+            .Where(c => c.Id == cardId && c.User.Id == customerId)
+            .Select(c => new { c.StatusTypeId })
+            .FirstOrDefaultAsync();
+        if (card == null)
+        {
+            return ServiceResult.Fail(ServiceError.NotFound);
+        }
+        if (card.StatusTypeId != (int)CardStatusEnum.Active)
+        {
+            return ServiceResult.Fail(ServiceError.CardInactive);
+        }
+        return null;
+    }
+
     public async Task<IEnumerable<Transaction>> GetAllTransactions()
     {
         var transactions = await context.Transactions.ToListAsync();
         return transactions;
+    }
+
+    public async Task<decimal> GetLimit(string customerI)
+    {
+        var limit = await context.Cards.Where(c => c.User.Id == customerI).Select(c => c.Limit).FirstOrDefaultAsync();
+        return limit;
     }
 
     public async Task<PaginatedList<TransactionsVM>> GetTransactions( int id, string customerId, TransactionTypeEnum? type, DateTime? from, DateTime? to, bool ascending = true, int page = 1, int pageSize = 10)
@@ -34,25 +58,7 @@ public class TransactionsService(ApplicationDbContext context, IMapper mapper) :
         var totalPages = (int)Math.Ceiling((double)totalTransactions / pageSize);
         return new PaginatedList<TransactionsVM>(mappedTransactions, page, totalPages);
     }
-
-    // Finds the customer's card and checks it can be used. Returns null if it can.
-    private async Task<ServiceResult?> CheckOwnActiveCard(string customerId, int cardId)
-    {
-        var card = await context.Cards.AsNoTracking()
-            .Where(c => c.Id == cardId && c.User.Id == customerId)
-            .Select(c => new { c.StatusTypeId })
-            .FirstOrDefaultAsync();
-        if (card == null)
-        {
-            return ServiceResult.Fail(ServiceError.NotFound);
-        }
-        if (card.StatusTypeId != (int)CardStatusEnum.Active)
-        {
-            return ServiceResult.Fail(ServiceError.CardInactive);
-        }
-        return null;
-    }
-
+    
     public async Task<ServiceResult> Deposit( string customerId, AmountVM amountVM)
     {
         var problem = await CheckOwnActiveCard(customerId, amountVM.Id);
@@ -99,6 +105,15 @@ public class TransactionsService(ApplicationDbContext context, IMapper mapper) :
 
         await using var transaction = await context.Database.BeginTransactionAsync();
 
+        var blockedOrLimited = await context.Cards.Where(c => c.Id == amountVM.Id).Select(c => new { c.IsBlocked, c.Limit }).FirstAsync();
+        if (blockedOrLimited.IsBlocked) {
+            return ServiceResult.Fail(ServiceError.CardBlocked);
+        }
+        if(amountVM.Amount > blockedOrLimited.Limit)
+        {
+            return ServiceResult.Fail(ServiceError.LimitExceeded);
+        }
+
         // Card ownership and status are already checked, so zero rows here means the balance was too low.
         var debited = await context.Cards
             .Where(c => c.Id == amountVM.Id && c.User.Id == customerId && c.StatusTypeId == (int)CardStatusEnum.Active && c.Balance >= amountVM.Amount)
@@ -136,6 +151,14 @@ public class TransactionsService(ApplicationDbContext context, IMapper mapper) :
         if(fromAccount.StatusTypeId != (int)CardStatusEnum.Active)
         {
             return ServiceResult.Fail(ServiceError.CardInactive);
+        }
+        if(fromAccount.IsBlocked)
+        {
+            return ServiceResult.Fail(ServiceError.CardBlocked);
+        }
+        if(transferVM.Amount > fromAccount.Limit)
+        {
+            return ServiceResult.Fail(ServiceError.LimitExceeded);
         }
 
         var toAccount = await context.Cards.AsNoTracking()

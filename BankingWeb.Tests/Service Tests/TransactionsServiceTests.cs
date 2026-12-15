@@ -26,18 +26,19 @@ public class TransactionsServiceTests
 
 
     private static (TransactionsService service, Mock<ApplicationDbContext> db) Arrange(
-        IEnumerable<Transaction>? transaction = null)
+        IEnumerable<Transaction>? transaction = null,
+        bool isBlocked = false)
     {
         var options = new DbContextOptionsBuilder<ApplicationDbContext>().Options;
         var db = new Mock<ApplicationDbContext>(options);
         db.Setup(c => c.Transactions).Returns((transaction ?? Enumerable.Empty<Transaction>()).ToList().BuildMockDbSet().Object);
-        db.Setup(c => c.Cards).Returns(new List<Card>().BuildMockDbSet().Object);
+        db.Setup(c => c.Cards).Returns(new List<Card>() { new Card{IsBlocked = isBlocked} }.BuildMockDbSet().Object);
 
         var service = new TransactionsService(db.Object, Mapper);
         return (service, db);
     }
 
-    private static AmountVM NewAmountVM(int id=1, int amount = 100) => new() { Id = id, Amount = amount };
+    private static AmountVM NewAmountVM(int id=1, decimal amount = 100) => new() { Id = id, Amount = amount };
 
     private static TransferVM NewTransferVM(int id = 1, string recipientAccount = "222222222", decimal amount = 100) =>
         new() { Id = id, RecipientAccount = recipientAccount, Amount = amount };
@@ -69,7 +70,7 @@ public class TransactionsServiceTests
     [Fact]
     public async Task Deposit_AddsDepositAndDepositTransactionWithValidCustomerIdAndAmountVM()
     {
-        using var db = await SqliteTestDatabase.CreateAsync((1, "123456789", "something", 0m, 1));
+        using var db = await SqliteTestDatabase.CreateAsync(new SqliteTestDatabase.CardSeed(1, "123456789", "something", 0m, 1,false));
         await using var context = db.CreateContext();
         var service = new TransactionsService(context, Mapper);
 
@@ -82,9 +83,20 @@ public class TransactionsServiceTests
     }
 
     [Fact]
+    public async Task Deposit_IsSuccessfulIfCardBlocked()
+    {
+        using var db = await SqliteTestDatabase.CreateAsync(new SqliteTestDatabase.CardSeed(1, "123456789", "something", 500m, 1, true));
+        await using var context = db.CreateContext();
+        var service = new TransactionsService(context, Mapper);
+
+        var result = await service.Deposit("something", NewAmountVM(1, 100));
+        Assert.True(result.Succeeded);
+    }
+
+    [Fact]
     public async Task Deposit_ReturnsNotFoundIfCardInvalid()
     {
-        using var db = await SqliteTestDatabase.CreateAsync((1, "123456789", "something", 0m, 1));
+        using var db = await SqliteTestDatabase.CreateAsync(new SqliteTestDatabase.CardSeed(1, "123456789", "something", 0m, 1));
         await using var context = db.CreateContext();
         var service = new TransactionsService(context, Mapper);
 
@@ -98,7 +110,7 @@ public class TransactionsServiceTests
     [Fact]
     public async Task Withdraw_RemovesAmountFromBalanceAndAddsWithdrawalTransactionWithValidData()
     {
-        using var db = await SqliteTestDatabase.CreateAsync((1, "123456789", "something", 500m, 1));
+        using var db = await SqliteTestDatabase.CreateAsync(new SqliteTestDatabase.CardSeed(1, "123456789", "something", 500m, 1));
         await using var context = db.CreateContext();
         var service = new TransactionsService(context, Mapper);
 
@@ -108,15 +120,26 @@ public class TransactionsServiceTests
         await using var verify = db.CreateContext();
         Assert.Equal(400m, (await verify.Cards.AsNoTracking().FirstAsync(c => c.Id == 1)).Balance);
         var transaction = await verify.Transactions.AsNoTracking().SingleAsync();
-        Assert.Equal((int)BankingWeb.Core.Services.Transactions.TransactionTypeEnum.Withdraw, transaction.TransactionTypeId);
+        Assert.Equal((int)TransactionTypeEnum.Withdraw, transaction.TransactionTypeId);
         Assert.Equal(100m, transaction.Amount);
         Assert.Equal(400m, transaction.BalanceAfter);
     }
 
     [Fact]
+    public async Task Withdraw_IsUnsuccessfulIfCardBlocked()
+    {
+        using var db = await SqliteTestDatabase.CreateAsync(new SqliteTestDatabase.CardSeed(1, "123456789", "something", 500m, 1, true));
+        await using var context = db.CreateContext();
+        var service = new TransactionsService(context, Mapper);
+
+        var result = await service.Withdraw("something", NewAmountVM(amount:10M));
+        Assert.False(result.Succeeded);
+    }
+
+    [Fact]
     public async Task Withdraw_ReturnsNotFoundIfCardNotOwned()
     {
-        using var db = await SqliteTestDatabase.CreateAsync((1, "123456789", "something", 500m, 1));
+        using var db = await SqliteTestDatabase.CreateAsync(new SqliteTestDatabase.CardSeed(1, "123456789", "something", 500m, 1));
         await using var context = db.CreateContext();
         var service = new TransactionsService(context, Mapper);
 
@@ -130,7 +153,7 @@ public class TransactionsServiceTests
     [Fact]
     public async Task Withdraw_ReturnsInsufficientFundsIfBalanceTooLow()
     {
-        using var db = await SqliteTestDatabase.CreateAsync((1, "123456789", "something", 50m, 1));
+        using var db = await SqliteTestDatabase.CreateAsync(new SqliteTestDatabase.CardSeed(1, "123456789", "something", 50m, 1));
         await using var context = db.CreateContext();
         var service = new TransactionsService(context, Mapper);
 
@@ -142,11 +165,34 @@ public class TransactionsServiceTests
     }
 
     [Fact]
+    public async Task Withdraw_SucceedsIfAmountEqualToLimit()
+    {
+        using var db = await SqliteTestDatabase.CreateAsync(new SqliteTestDatabase.CardSeed(1, "123456789", "something", 5000m, 1, false, 100M));
+        await using var context = db.CreateContext();
+        var service = new TransactionsService(context, Mapper);
+
+        var result = await service.Withdraw("something", NewAmountVM(1, 100));
+
+        Assert.True(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task Withdraw_NotSuccessfulIfAmountOverLimit()
+    {
+        using var db = await SqliteTestDatabase.CreateAsync(new SqliteTestDatabase.CardSeed(1, "123456789", "something", 5000m, 1, false, 100M));
+        await using var context = db.CreateContext();
+        var service = new TransactionsService(context, Mapper);
+
+        var result = await service.Withdraw("something", NewAmountVM(1, 100.01M));
+
+        Assert.Equal(ServiceError.LimitExceeded, result.Error);
+    }
+
+    [Fact]
     public async Task Transfer_SucceedsWithValidData()
     {
-        using var db = await SqliteTestDatabase.CreateAsync(
-            (1, "123456789", "sender", 500m, 1),
-            (2, "222222222", "recipient", 0m, 1));
+        using var db = await SqliteTestDatabase.CreateAsync( new SqliteTestDatabase.CardSeed(1, "123456789", "sender", 500m, 1),
+            new SqliteTestDatabase.CardSeed(2, "222222222", "recipient", 0m, 1));
         await using var context = db.CreateContext();
         var service = new TransactionsService(context, Mapper);
 
@@ -161,11 +207,83 @@ public class TransactionsServiceTests
     }
 
     [Fact]
+    public async Task Transfer_IsSuccessfulToBlockedCard()
+    {
+        using var db = await SqliteTestDatabase.CreateAsync(
+            new SqliteTestDatabase.CardSeed(1, "123456789", "sender", 500m, 1),
+            new SqliteTestDatabase.CardSeed(2, "222222222", "recipient", 0m, 1, true));
+        await using var context = db.CreateContext();
+        var service = new TransactionsService(context, Mapper);
+
+        var result = await service.Transfer("sender", NewTransferVM(1, "222222222", 100));
+
+        Assert.True(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task Transfer_IsSuccessfulIfAmountEqualToLimit()
+    {
+        using var db = await SqliteTestDatabase.CreateAsync(
+            new SqliteTestDatabase.CardSeed(1, "123456789", "sender", 500m, 1, false, 100M),
+            new SqliteTestDatabase.CardSeed(2, "222222222", "recipient", 0m, 1, false));
+        await using var context = db.CreateContext();
+        var service = new TransactionsService(context, Mapper);
+
+        var result = await service.Transfer("sender", NewTransferVM(1, "222222222", 100));
+
+        Assert.True(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task Transfer_IsNotSuccessfulIfAmountOverLimit()
+    {
+        using var db = await SqliteTestDatabase.CreateAsync(
+            new SqliteTestDatabase.CardSeed(1, "123456789", "sender", 500m, 1, false, 100M),
+            new SqliteTestDatabase.CardSeed(2, "222222222", "recipient", 0m, 1, false));
+        await using var context = db.CreateContext();
+        var service = new TransactionsService(context, Mapper);
+
+        var result = await service.Transfer("sender", NewTransferVM(1, "222222222", 100.01M));
+
+        Assert.Equal(ServiceError.LimitExceeded, result.Error);
+    }
+
+
+    [Fact]
+    public async Task Transfer_IsNotSuccessfulIfRecipientCardIsBlocked()
+    {
+        using var db = await SqliteTestDatabase.CreateAsync(
+            new SqliteTestDatabase.CardSeed(1, "123456789", "sender", 500m, 1),
+            new SqliteTestDatabase.CardSeed(2, "222222222", "recipient", 0m, 2, true));
+        await using var context = db.CreateContext();
+        var service = new TransactionsService(context, Mapper);
+
+        var result = await service.Transfer("sender", NewTransferVM(1, "222222222", 100));
+
+        Assert.Equal(ServiceError.RecipientInactive, result.Error);
+    }
+
+    [Fact]
+    public async Task Transfer_IsNotSuccessfulIfSenderCardIsBlocked()
+    {
+        using var db = await SqliteTestDatabase.CreateAsync(
+            new SqliteTestDatabase.CardSeed(1, "123456789", "sender", 500m, 1,true),
+            new SqliteTestDatabase.CardSeed(2, "222222222", "recipient", 0m, 2));
+        await using var context = db.CreateContext();
+        var service = new TransactionsService(context, Mapper);
+
+        var result = await service.Transfer("sender", NewTransferVM(1, "222222222", 100));
+
+        Assert.Equal(ServiceError.CardBlocked, result.Error);
+    }
+
+
+    [Fact]
     public async Task Transfer_ReturnsNotFoundIfSourceCardNotOwned()
     {
         using var db = await SqliteTestDatabase.CreateAsync(
-            (1, "123456789", "sender", 500m, 1),
-            (2, "222222222", "recipient", 0m, 1));
+            new SqliteTestDatabase.CardSeed(1, "123456789", "sender", 500m, 1),
+            new SqliteTestDatabase.CardSeed(2, "222222222", "recipient", 0m, 1));
         await using var context = db.CreateContext();
         var service = new TransactionsService(context, Mapper);
 
@@ -178,8 +296,8 @@ public class TransactionsServiceTests
     public async Task Transfer_ReturnsInsufficientFundsAndChangesNeitherBalance()
     {
         using var db = await SqliteTestDatabase.CreateAsync(
-            (1, "123456789", "sender", 50m, 1),
-            (2, "222222222", "recipient", 0m, 1));
+            new SqliteTestDatabase.CardSeed(1, "123456789", "sender", 50m, 1),
+            new SqliteTestDatabase.CardSeed(2, "222222222", "recipient", 0m, 1));
         await using var context = db.CreateContext();
         var service = new TransactionsService(context, Mapper);
 
@@ -196,13 +314,41 @@ public class TransactionsServiceTests
     public async Task Transfer_ReturnsRecipientInactiveIfRecipientClosed()
     {
         using var db = await SqliteTestDatabase.CreateAsync(
-            (1, "123456789", "sender", 500m, 1),
-            (2, "222222222", "recipient", 0m, 2));
+            new SqliteTestDatabase.CardSeed(1, "123456789", "sender", 500m, 1),
+            new SqliteTestDatabase.CardSeed(2, "222222222", "recipient", 0m, 2));
         await using var context = db.CreateContext();
         var service = new TransactionsService(context, Mapper);
 
         var result = await service.Transfer("sender", NewTransferVM(1, "222222222", 100));
 
         Assert.Equal(ServiceError.RecipientInactive, result.Error);
+    }
+
+    [Fact]
+    public async Task Transfer_ReturnsCardBlockedIfCardBlockedAndInsufficientFunds()
+    {
+        using var db = await SqliteTestDatabase.CreateAsync(
+            new SqliteTestDatabase.CardSeed(1, "123456789", "sender", 500m, 1, true),
+            new SqliteTestDatabase.CardSeed(2, "222222222", "recipient", 0m, 1));
+        await using var context = db.CreateContext();
+        var service = new TransactionsService(context, Mapper);
+
+        var result = await service.Transfer("sender", NewTransferVM(1, "222222222", 1000M));
+
+        Assert.Equal(ServiceError.CardBlocked, result.Error);
+    }
+
+    [Fact]
+    public async Task Transfer_ReturnsCardLimitExceededIfOverLimitAndInsufficientFundsq()
+    {
+        using var db = await SqliteTestDatabase.CreateAsync(
+            new SqliteTestDatabase.CardSeed(1, "123456789", "sender", 500m, 1, false, 150M),
+            new SqliteTestDatabase.CardSeed(2, "222222222", "recipient", 0m, 1));
+        await using var context = db.CreateContext();
+        var service = new TransactionsService(context, Mapper);
+
+        var result = await service.Transfer("sender", NewTransferVM(1, "222222222", 1000M));
+
+        Assert.Equal(ServiceError.LimitExceeded, result.Error);
     }
 }
