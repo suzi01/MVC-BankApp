@@ -15,7 +15,9 @@ public enum ServiceError
     RecipientNotFound,
     RecipientInactive,
     SameCard,
-    Invalid
+    Invalid,
+    CardBlocked,
+    LimitExceeded
 }
 
 public record ServiceResult(ServiceError Error = ServiceError.None)

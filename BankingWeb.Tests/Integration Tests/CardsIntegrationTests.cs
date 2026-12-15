@@ -202,4 +202,14 @@ public class CardsIntegrationTests(BankingWebApplicationFactory factory) : IAsyn
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
+    [Fact]
+    public async Task Cards_BlockAnotherCustomersCard_ReturnsNotFound()
+    {
+        var card = await new SeedData(_factory).SeedCardAsync();
+        using var client = CreateClientHelper.CreateClient(_factory,"other-customer");
+        var token = await AntiforgeryHelper.GetTokenAsync(client, "/Cards");
+        var response = await client.PostAsync($"/Cards/Block/{card.Id}", FormTokenHelper.FormWithToken(token));
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode); 
+    }
+
 }

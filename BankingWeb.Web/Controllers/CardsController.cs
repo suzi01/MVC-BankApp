@@ -121,4 +121,69 @@ public class CardsController(ICardsService cardsService) :Controller
         }
         return RedirectToAction(nameof(Index));
     }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Block(int id)
+    {
+        var customerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrEmpty(customerId))
+        {
+            return Challenge();
+        }
+        var results = await cardsService.BlockCard(customerId, id);
+        if (results.Error == ServiceError.NotFound)
+        {
+            return NotFound();
+        }
+        if (!results.Succeeded) {
+            TempData["ErrorMessage"] = results.Error.ToMessage();
+            return RedirectToAction(nameof(Details), new { id });
+        }
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Unblock( int id)
+    {
+        var customerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrEmpty(customerId)) 
+        {
+            return Challenge();
+        }
+
+        var result = await cardsService.UnblockCard(customerId, id);
+        if (result.Error == ServiceError.NotFound)
+        {
+            return NotFound();
+        }
+        if (!result.Succeeded) 
+        {
+            TempData["ErrorMessage"] = result.Error.ToMessage();
+        }
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> UpdateCardLimit(int id, CardLimitVM model)
+    {
+        var customerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrEmpty(customerId))
+        {
+            return Challenge();
+        }
+        if (!ModelState.IsValid) {
+            return View(model);
+        }
+        var result = await cardsService.UpdateCardLimit(customerId, id, model);
+        if (!result.Succeeded) {
+            TempData["ErrorMessage"] = result.Error.ToMessage(); 
+            return View(model);
+        }
+        TempData["SuccessMessage"] = "Limit updated";
+        return RedirectToAction(nameof(Details), new { id });
+    }
 }

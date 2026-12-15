@@ -1,8 +1,10 @@
 using AutoMapper;
 using BankingWeb.Core.MappingProfiles;
 using BankingWeb.Core.Models.Card;
+using BankingWeb.Core.Models.Transaction;
 using BankingWeb.Core.Services;
 using BankingWeb.Core.Services.Cards;
+using BankingWeb.Core.Services.Transactions;
 using BankingWeb.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -16,7 +18,7 @@ public class CardServiceTests
 {
     private static readonly IMapper Mapper = new MapperConfiguration(cfg => cfg.AddProfile<AutoMapperProfile>(), NullLoggerFactory.Instance).CreateMapper();
 
-    private static Card NewCard(int id, string ownerId, CardStatusEnum status = CardStatusEnum.Active, decimal balance = 100M, string pinNumber = "1234") => new()
+    private static Card NewCard(int id, string ownerId, CardStatusEnum status = CardStatusEnum.Active, decimal balance = 100M, string pinNumber = "1234", bool isBlocked = false, decimal limit = 100M) => new()
     {
         Id = id,
         AccountNumber = "3242442",
@@ -25,7 +27,9 @@ public class CardServiceTests
         Balance = balance,
         CardNumber = "1111222233334444",
         StatusTypeId = (int)status,
-        User = new Customer { Id = ownerId }
+        User = new Customer { Id = ownerId },
+        IsBlocked = isBlocked,
+        Limit = limit
     };
 
     private static ChangePinVM NewChangePin() => new() { Id = 1, OldPin = "1234", NewPin = "5678", ConfirmNewPin = "5678" };
@@ -208,7 +212,7 @@ public class CardServiceTests
     public async Task SaveCard_WithDuplicateCardNumber_IsRejectedByUniqueIndex()
     {
         // Arrange: seed card 1, whose CardNumber is "0000000000000001"
-        using var database = await SqliteTestDatabase.CreateAsync((1, "12345678", "customer-1", 0M, (int)CardStatusEnum.Active));
+        using var database = await SqliteTestDatabase.CreateAsync(new SqliteTestDatabase.CardSeed(1, "12345678", "customer-1", 0M, (int)CardStatusEnum.Active, false));
         await using var context = database.CreateContext();
 
         context.Cards.Add(new Card
@@ -226,5 +230,68 @@ public class CardServiceTests
         await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
     }
 
+    [Fact]
+    public async Task DeleteCard_ReturnsSuccessIfCardNotBlocked()
+    {
+        var (service, _) = Arrange(new List<Card> { NewCard(1, "something", pinNumber: "0000", isBlocked: false) });
+        var result = await service.BlockCard("something", 1);
+        Assert.True(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task BlockCard_ReturnsBlockedIfCardAlreadyBlocked()
+    {
+        var (service, _) = Arrange(new List<Card> { NewCard(1, "something", pinNumber: "0000", isBlocked: true) });
+        Assert.Equal(ServiceError.CardBlocked, (await service.BlockCard("something", 1)).Error);
+    }
+
+    [Fact]
+    public async Task BlockCard_ReturnsErrorIfCardInactive()
+    {
+        var (service, _) = Arrange(new List<Card> { NewCard(1, "something", pinNumber: "0000", isBlocked: false, status: CardStatusEnum.Inactive) });
+        Assert.Equal(ServiceError.CardInactive, (await service.BlockCard("something", 1)).Error);
+    }
+
+    [Fact]
+    public async Task BlockCard_ReturnsInactiveIfCardInactive()
+    {
+        var (service, _) = Arrange(new List<Card> { NewCard(1, "something", pinNumber: "0000", isBlocked: false, status: CardStatusEnum.Inactive) });
+        Assert.Equal(ServiceError.CardInactive, (await service.BlockCard("something", 1)).Error);
+    }
+
+
+    [Fact]
+    public async Task UpdateCardLimit_RejectsValueLessThanOnePound()
+    {
+        var (service, _) = Arrange(new List<Card>{ NewCard(1, "something", pinNumber: "0000", isBlocked: false, limit: 100M) });
+        var result = await service.UpdateCardLimit("something", 1, new CardLimitVM { NewLimit = 0.5M });
+        Assert.Equal(ServiceError.Invalid, result.Error);
+    }
+
+    [Fact]
+    public async Task UpdateCardLimit_RejectsValueMoreThanTenThousand()
+    {
+        var (service, _) = Arrange(new List<Card>{ NewCard(1, "something", pinNumber: "0000", isBlocked: false, limit: 100M) });
+        var result = await service.UpdateCardLimit("something", 1, new CardLimitVM { NewLimit = 10001M });
+        Assert.Equal(ServiceError.Invalid, result.Error);
+    }
+
+    [Fact]
+    public async Task UnblockCard_AllowsWithdrawalAgain()
+    {
+        using var database = await SqliteTestDatabase.CreateAsync(new SqliteTestDatabase.CardSeed(1, "12345678", "customer-1", 500M, 1, true));
+        await using var context = database.CreateContext();
+        var hasher = new PasswordHasher<Customer>();
+        var service = new CardsService(context, Mapper, hasher);
+        var transactions = new TransactionsService(context, Mapper);
+        
+        var blocked = await transactions.Withdraw("customer-1", new AmountVM{ Id = 1, Amount = 10M });
+        Assert.Equal(ServiceError.CardBlocked, blocked.Error);
+        
+        Assert.True((await service.UnblockCard("customer-1", 1)).Succeeded);
+        
+        var unblocked = await transactions.Withdraw("customer-1", new AmountVM{ Id = 1, Amount = 10M });
+        Assert.True(unblocked.Succeeded);
+    }
 }
 

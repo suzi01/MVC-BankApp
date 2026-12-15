@@ -15,6 +15,7 @@
                 <p>@("**** **** **** " + @card.CardNumber)</p>
                 <p>Card Balance: @card.CardBalance</p>
                 <p>Card Status: @card.CardStatus</p>
+                <p>@(card.IsBlocked ? "Blocked" : "")</p>
                 @if (card.CardStatus == "Active")
                 {
                     <form asp-controller="Transactions" asp-action="Transfer" asp-route-id="@card.Id">

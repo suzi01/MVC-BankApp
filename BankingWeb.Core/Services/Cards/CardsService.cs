@@ -147,4 +147,64 @@ public class CardsService(ApplicationDbContext context, IMapper mapper, IPasswor
         return ServiceResult.Success();
     }
     
+
+    public async Task<ServiceResult> BlockCard(string customerId, int cardId)
+    {
+        var card = await context.Cards.Include(c => c.User).FirstOrDefaultAsync(c => c.Id == cardId);
+        if (card == null || card.User.Id != customerId) 
+        {
+            return ServiceResult.Fail(ServiceError.NotFound);
+        }
+        if(card.IsBlocked) 
+        {
+            return ServiceResult.Fail(ServiceError.CardBlocked);
+        }
+        if(card.StatusTypeId == (int) CardStatusEnum.Inactive)
+        {
+            return ServiceResult.Fail(ServiceError.CardInactive);
+        }
+        card.IsBlocked = true;
+        await context.SaveChangesAsync();
+        return ServiceResult.Success();
+    }
+
+    public async Task<ServiceResult> UnblockCard(string customerId, int cardId)
+    {
+        var card = await context.Cards.Include(c => c.User).FirstOrDefaultAsync(c => c.Id == cardId);
+        if (card == null || card.User.Id != customerId) 
+        {
+            return ServiceResult.Fail(ServiceError.NotFound);
+        }
+        if(card.StatusTypeId == (int) CardStatusEnum.Inactive)
+        {
+            return ServiceResult.Fail(ServiceError.CardInactive);
+        }
+        card.IsBlocked = false;
+        await context.SaveChangesAsync();
+        return ServiceResult.Success();
+    }
+
+    public async Task<ServiceResult> UpdateCardLimit(string customerId, int cardId, CardLimitVM newLimit)
+    {
+        var card = await context.Cards.Include(c => c.User).FirstOrDefaultAsync(c => c.Id == cardId);
+        if (card == null || card.User.Id != customerId)
+        {
+            return ServiceResult.Fail(ServiceError.NotFound);
+        }
+        if(card.StatusTypeId == (int) CardStatusEnum.Inactive)
+        {
+            return ServiceResult.Fail(ServiceError.CardInactive);
+        }
+        if(newLimit.NewLimit < 1)
+        {
+            return ServiceResult.Fail(ServiceError.Invalid);
+        }
+        if(newLimit.NewLimit > 10000)
+        {
+            return ServiceResult.Fail(ServiceError.Invalid);
+        }
+        card.Limit = newLimit.NewLimit;
+        await context.SaveChangesAsync();
+        return ServiceResult.Success();
+    }
 }

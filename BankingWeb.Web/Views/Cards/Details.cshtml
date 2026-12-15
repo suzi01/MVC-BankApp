@@ -1,7 +1,7 @@
  @* either show card details if active or closed if card inactive *@
 
  @model BankingWeb.Core.Models.Card.CardDetailsVM
-
+ 
 <h1>Card Details</h1>
 
 @if (TempData["ErrorMessage"] is string error)
@@ -17,6 +17,12 @@
     <p>Card Balance: @Model.CardBalance</p>
     <p>Account Number: @Model.AccountNumber</p>
     <p>Status: @Model.CardStatus</p>
+    <p>Limit: @Model.CardLimit</p>
+    @if(Model.IsBlocked)
+    {
+        <p>Blocked</p>
+    }
+    
   
     @if (Model.CardStatus == "Active")
     {
@@ -25,6 +31,32 @@
         <form asp-action="Close" method="post" asp-route-id="@Model.Id">
             <button type="submit">Delete Card</button>
         </form>
+        <form asp-action="Block" method="post" asp-route-id="@Model.Id">
+            <button type="submit">Block</button>
+        </form>
+        @if(Model.IsBlocked)
+        {
+            <form asp-action="Unblock" method="post" asp-route-id="@Model.Id">
+                <button>Unblock</button>
+            </form>
+        }
+        else
+        {
+            <form asp-action="UpdateLimit" method="post" asp-route-id="@Model.Id">
+                <h2>Update Card Limit</h2>
+                <div asp-validation-summary="ModelOnly"></div>
+                    <input type="hidden" asp-for="Id" />
+                    <div>
+                        @* <label asp-for="NewLimit"></label>
+                        <input asp-for="NewLimit" type="number" />
+                        <span asp-validation-for="NewLimit"></span> *@
+                    </div>
+
+                <button asp-controller="Cards" asp-action="UpdateLimit" type="submit" asp-route-id="@Model.Id">Update</button>
+            </form>
+        }
+
+        
     }
     <a asp-action="Index">Back to cards</a>
     @if (Model.CardStatus == "Active")
