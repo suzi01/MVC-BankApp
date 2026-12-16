@@ -26,7 +26,7 @@ public class AccountsIntegrationTests(BankingWebApplicationFactory factory) : IA
         Address1 = "123 Main St",
         Address2 = "",
         City = "London",
-        Postcode = "LN 1HY"
+        Postcode = "LN1 1HY"
     };
     private readonly BankingWebApplicationFactory _factory = factory;
 

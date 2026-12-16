@@ -10,6 +10,27 @@ public class SeedData(WebApplicationFactory<Program> factory)
 {
     public const string SeededCustomerId = "408aa945-3d84-4421-8342-7269ec64d949";
     private readonly PasswordHasher<Customer> _hasher = new();
+
+    public sealed record CardSeed(
+        string AccountNumber,
+        string CustomerId,
+        decimal Balance,
+        int StatusId,
+        bool IsBlocked = false,
+        decimal Limit = 100M);
+
+    public sealed record CustomerSeed(
+        string Username,
+        string FirstName,
+        string LastName,
+        string Email,
+        string ConfirmEmail,
+        string City,
+        string Postcode,
+        DateOnly DateOfBirth,
+        string Password,
+        string Address1,
+        string Address2 = "");
     
     public async Task<Card> SeedCardAsync(string cardNumber = "12345678", string accountNumber = "123422121", string? pin = null, decimal balance = 100M )
     {
@@ -38,7 +59,7 @@ public class SeedData(WebApplicationFactory<Program> factory)
     
     public async Task<Customer> SeedCustomerAsync(
         DateOnly? dateOfBirth = null,
-        string password = "Password123", 
+        string password = "Password@123", 
         string email = "test@mail.com",
         string username = "userName",
         string phoneNumber = "",
@@ -78,4 +99,52 @@ public class SeedData(WebApplicationFactory<Program> factory)
         await db.SaveChangesAsync();
         return customer;
     }
+
+
+    public async Task CreateAsync(
+        ApplicationDbContext db,
+        params CardSeed[] cards)
+    {
+        foreach (var customerId in cards.Select(c => c.CustomerId).Distinct())
+        {
+            db.Users.Add(new Customer
+            {
+                Id = customerId, UserName = customerId, FirstName = "Test", NormalizedUserName = customerId.ToUpper(), LastName = "User", Address1 = "1 Street",
+                City = "City", Postcode = "AB1 2CD", DateOfBirth = new DateOnly(1990, 1, 1), DateCreated = DateTime.UtcNow
+            });
+        }
+        await db.SaveChangesAsync();
+
+        foreach (var c in cards)
+        {
+            var account = new Account { UserId = c.CustomerId, StatusTypeId = 1, CreatedAt = DateTime.UtcNow };
+            db.Accounts.Add(account);
+            db.Cards.Add(new Card
+            {
+                AccountNumber = c.AccountNumber, CardNumber = $"{c.AccountNumber:D16}", 
+                StatusTypeId = c.StatusId, CreatedDateTime = DateTime.UtcNow, Balance = c.Balance,
+                UserId = c.CustomerId, AccountId = account.Id, Account = account, IsBlocked = c.IsBlocked, Limit = c.Limit
+            });
+        }
+        await db.SaveChangesAsync();
+    }
+
+    public async Task CreateCustomerAsync(
+        ApplicationDbContext db,
+        params CustomerSeed[] customers)
+    {
+        
+        foreach (var c in customers)
+        {
+            var passwordHash = _hasher.HashPassword(null, c.Password);
+            db.Users.Add(new Customer
+            {
+                UserName = c.Username, FirstName = c.FirstName, NormalizedUserName = c.Username.ToUpper(), LastName = c.LastName, Address1 = c.Address1,
+                City = c.City, Postcode = c.Postcode, DateOfBirth = c.DateOfBirth, DateCreated = DateTime.UtcNow, PasswordHash = passwordHash, 
+                Email = c.Email, EmailConfirmed = true, Address2 = c.Address2, NormalizedEmail = c.Email.ToUpper()
+            });
+        }
+        await db.SaveChangesAsync();
+    }
+
 }

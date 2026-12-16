@@ -1,4 +1,5 @@
 using AutoMapper;
+using Microsoft.Extensions.DependencyInjection;
 using BankingWeb.Core.MappingProfiles;
 using BankingWeb.Core.Models.Card;
 using BankingWeb.Core.Models.Transaction;
@@ -6,77 +7,66 @@ using BankingWeb.Core.Services;
 using BankingWeb.Core.Services.Cards;
 using BankingWeb.Core.Services.Transactions;
 using BankingWeb.Data;
+using BankingWeb.Tests.Integration_Tests.Helpers;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
-using MockQueryable.Moq;
 using Moq;
 
 namespace BankingWeb.Tests.Service_Tests;
 
-public class CardServiceTests
+[Collection("Database")]
+public class CardServiceTests(BankingWebApplicationFactory factory):IAsyncLifetime
 {
+    private readonly BankingWebApplicationFactory _factory = factory;
+    public Task InitializeAsync() => _factory.ResetDataAsync();
+    public Task DisposeAsync() => Task.CompletedTask;
     private static readonly IMapper Mapper = new MapperConfiguration(cfg => cfg.AddProfile<AutoMapperProfile>(), NullLoggerFactory.Instance).CreateMapper();
 
-    private static Card NewCard(int id, string ownerId, CardStatusEnum status = CardStatusEnum.Active, decimal balance = 100M, string pinNumber = "1234", bool isBlocked = false, decimal limit = 100M) => new()
+    private static ChangePinVM NewChangePin(int cardId = 1) => new() { Id = cardId, OldPin = "1234", NewPin = "5678", ConfirmNewPin = "5678" };
+
+    // Seeds one card for customer-1 in the real test database and returns its id.
+    private async Task<int> SeedOwnedCardAsync(ApplicationDbContext context, CardStatusEnum status = CardStatusEnum.Active, decimal balance = 0M, bool isBlocked = false, string? pinPlain = null)
     {
-        Id = id,
-        AccountNumber = "3242442",
-        PinNumber = pinNumber,
-        AccountId = 1,
-        Balance = balance,
-        CardNumber = "1111222233334444",
-        StatusTypeId = (int)status,
-        User = new Customer { Id = ownerId },
-        IsBlocked = isBlocked,
-        Limit = limit
-    };
-
-    private static ChangePinVM NewChangePin() => new() { Id = 1, OldPin = "1234", NewPin = "5678", ConfirmNewPin = "5678" };
-
-
-    // Builds the service over a mocked context whose Cards set contains the given cards.
-    // BuildMockDbSet (MockQueryable) makes the list usable with EF async operators like ToListAsync.
-    private static (CardsService service, Mock<ApplicationDbContext> db) Arrange(
-        IEnumerable<Card>? cards = null,
-        IPasswordHasher<Customer>? hasher = null)
-    {
-        var options = new DbContextOptionsBuilder<ApplicationDbContext>().Options;
-        var db = new Mock<ApplicationDbContext>(options);
-        db.Setup(c => c.Cards).Returns((cards ?? Enumerable.Empty<Card>()).ToList().BuildMockDbSet().Object);
-
-        var service = new CardsService(db.Object, Mapper, hasher ?? Mock.Of<IPasswordHasher<Customer>>());
-        return (service, db);
+        await new SeedData(_factory).CreateAsync(context, new SeedData.CardSeed("12345678", "customer-1", balance, (int)status, isBlocked));
+        var card = await context.Cards.SingleAsync(c => c.UserId == "customer-1");
+        if (pinPlain is not null)
+        {
+            card.PinNumber = new PasswordHasher<Customer>().HashPassword(new Customer { Id = "customer-1" }, pinPlain);
+            await context.SaveChangesAsync();
+        }
+        return card.Id;
     }
 
     [Fact]
     public async Task GetAllCardsByCustomerId_ReturnsOnlyThatCustomersCards()
     {
-        // Arrange
-        var (service, _) = Arrange(new List<Card>
-        {
-            NewCard(1, "something"),
-            NewCard(2, "something", balance: 200M),
-            NewCard(3, "someone-else", balance: 50M)
-        });
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        await new SeedData(_factory).CreateAsync(context, [
+            new SeedData.CardSeed("12345678", "customer-1", 0M, (int)CardStatusEnum.Active, true), 
+            new SeedData.CardSeed("87654321", "customer-2", 500M, (int)CardStatusEnum.Active, true),
+            new SeedData.CardSeed("11112222", "customer-1", 100M, (int)CardStatusEnum.Active, true) ]);
 
-        // Act
-        var result = await service.GetAllCardsByCustomerId("something");
+        var result = await new CardsService(context, Mapper, Mock.Of<IPasswordHasher<Customer>>()).GetAllCardsByCustomerId("customer-1");
 
         // Assert
         Assert.NotNull(result);
         Assert.Equal(2, result.Count());
-        Assert.All(result, c => Assert.Equal(4, c.CardNumber.Length)); // profile maps to last 4 digits
+        Assert.All(result, c => Assert.Equal(4, c.CardNumber.Length)); // profile maps to last 4 digits        
     }
 
     [Fact]
     public async Task GetCardByCustomerAndCardId_ReturnsNoCardsIfCustomerDoesNotOwnCard()
     {
-        // Arrange
-        var (service, _) = Arrange(new List<Card> { NewCard(1, "someone-else") });
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        await new SeedData(_factory).CreateAsync(context,
+            new SeedData.CardSeed("12345678", "customer-1", 0M, (int)CardStatusEnum.Active, true)
+        );
 
         // Act
-        var result = await service.GetCardByCustomerAndCardId("something", 1);
+        var result = await new CardsService(context, Mapper, Mock.Of<IPasswordHasher<Customer>>()).GetCardByCustomerAndCardId("something", 1);
 
         // Assert
         Assert.Null(result);
@@ -85,46 +75,43 @@ public class CardServiceTests
     [Fact]
     public async Task CreateCard_CreatesAccountIfNotExists()
     {
-        // Arrange
-        var customer = new Customer { Id = "something" };
-        var (service, db) = Arrange();
-        var mockSetUsers = new List<Customer> { customer }.BuildMockDbSet();
-        mockSetUsers.Setup(m => m.FindAsync(It.IsAny<object[]>())).ReturnsAsync(customer);
-        db.Setup(c => c.Users).Returns(mockSetUsers.Object);
-        db.Setup(c => c.Accounts).Returns(new List<Account>().BuildMockDbSet().Object);
+        // Arrange: a customer with no accounts yet
+        var customer = await new SeedData(_factory).SeedCustomerAsync();
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
 
         // Act
-        var result = await service.CreateCard("something");
+        var result = await new CardsService(context, Mapper, new PasswordHasher<Customer>()).CreateCard(customer.Id);
 
         // Assert
         Assert.NotNull(result);
-        db.Verify(c => c.SaveChangesAsync(default), Times.Once);
+        Assert.True(await context.Accounts.AnyAsync(a => a.UserId == customer.Id));
     }
 
     [Fact]
     public async Task CreateCard_ThrowsIfUserNotFound()
     {
-        // Arrange
-        var (service, db) = Arrange();
-        db.Setup(c => c.Users).Returns(new List<Customer>().BuildMockDbSet().Object);
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        await new SeedData(_factory).CreateAsync(context,
+            new SeedData.CardSeed("12345678", "customer-1", 0M, (int)CardStatusEnum.Active, true)
+        );
 
         // Act & Assert
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.CreateCard("non-existent-user"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new CardsService(context, Mapper, Mock.Of<IPasswordHasher<Customer>>()).CreateCard("non-existent-user"));
     }
 
     [Fact]
     public async Task UpdatePin_SucceedsWithCorrectPin()
     {
         // Arrange
-        var customer = new Customer { Id = "something" };
-        var changePin = NewChangePin();
-        var hasher = new PasswordHasher<Customer>();
-        var (service, _) = Arrange(
-            new List<Card> { NewCard(1, "something", pinNumber: hasher.HashPassword(customer, changePin.OldPin)) },
-            hasher);
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var cardId = await SeedOwnedCardAsync(context, pinPlain: "1234");
+        var service = new CardsService(context, Mapper, new PasswordHasher<Customer>());
 
         // Act
-        var result = await service.UpdatePin("something", 1, changePin);
+        var result = await service.UpdatePin("customer-1", cardId, NewChangePin(cardId));
 
         // Assert
         Assert.True(result.Succeeded);
@@ -134,44 +121,53 @@ public class CardServiceTests
     public async Task UpdatePin_ReturnsNotFoundIfCardNotOwned()
     {
         // Arrange
-        var (service, _) = Arrange(new List<Card> { NewCard(4, "something-else") });
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        await new SeedData(_factory).CreateAsync(context,
+            new SeedData.CardSeed("12345678", "customer-1", 0M, (int)CardStatusEnum.Active, true)
+        );
 
         // Act & Assert
-        Assert.Equal(ServiceError.NotFound, (await service.UpdatePin("something", 1, NewChangePin())).Error);
+        Assert.Equal(ServiceError.NotFound, (await new CardsService(context, Mapper, Mock.Of<IPasswordHasher<Customer>>()).UpdatePin("something", 1, NewChangePin())).Error);
     }
 
     [Fact]
     public async Task UpdatePin_ReturnsWrongPinIfCurrentPinIncorrect()
     {
         // Arrange
-        var customer = new Customer { Id = "something" };
-        var hasher = new PasswordHasher<Customer>();
-        var (service, _) = Arrange(
-            new List<Card> { NewCard(1, "something", pinNumber: hasher.HashPassword(customer, "0000")) },
-            hasher);
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var cardId = await SeedOwnedCardAsync(context, pinPlain: "0000");
+        var service = new CardsService(context, Mapper, new PasswordHasher<Customer>());
 
         // Act & Assert
-        Assert.Equal(ServiceError.WrongPin, (await service.UpdatePin("something", 1, NewChangePin())).Error);
+        Assert.Equal(ServiceError.WrongPin, (await service.UpdatePin("customer-1", cardId, NewChangePin(cardId))).Error);
     }
 
     [Fact]
     public async Task UpdatePin_ReturnsCardInactiveIfCardIsInactive()
     {
         // Arrange
-        var (service, _) = Arrange(new List<Card> { NewCard(1, "something", CardStatusEnum.Inactive, pinNumber: "0000") });
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var cardId = await SeedOwnedCardAsync(context, CardStatusEnum.Inactive, pinPlain: "0000");
+        var service = new CardsService(context, Mapper, new PasswordHasher<Customer>());
 
         // Act & Assert
-        Assert.Equal(ServiceError.CardInactive, (await service.UpdatePin("something", 1, NewChangePin())).Error);
+        Assert.Equal(ServiceError.CardInactive, (await service.UpdatePin("customer-1", cardId, NewChangePin(cardId))).Error);
     }
 
     [Fact]
     public async Task DeleteCard_SucceedsWithZeroBalance()
     {
         // Arrange
-        var (service, _) = Arrange(new List<Card> { NewCard(1, "something", balance: 0M, pinNumber: "0000") });
-
-        // Act
-        var result = await service.DeleteCard("something", 1);
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        await new SeedData(_factory).CreateAsync(context,
+            new SeedData.CardSeed("12345678", "customer-1", 0M, (int)CardStatusEnum.Active, false)
+        );
+        var service = new CardsService(context, Mapper, new PasswordHasher<Customer>());
+        var result = await service.DeleteCard("customer-1", 1);
 
         // Assert
         Assert.True(result.Succeeded);
@@ -181,51 +177,64 @@ public class CardServiceTests
     public async Task DeleteCard_ReturnsNotFoundIfCardNotOwned()
     {
         // Arrange
-        var (service, _) = Arrange(new List<Card> { NewCard(2, "something-else", pinNumber: "0000") });
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var cardId = await SeedOwnedCardAsync(context);
+        var service = new CardsService(context, Mapper, new PasswordHasher<Customer>());
 
         // Act & Assert
-        Assert.Equal(ServiceError.NotFound, (await service.DeleteCard("something", 1)).Error);
+        Assert.Equal(ServiceError.NotFound, (await service.DeleteCard("something", cardId)).Error);
     }
 
     [Fact]
     public async Task DeleteCard_ReturnsCardInactiveIfAlreadyClosed()
     {
         // Arrange
-        var (service, _) = Arrange(new List<Card> { NewCard(1, "something", CardStatusEnum.Inactive, pinNumber: "0000") });
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var cardId = await SeedOwnedCardAsync(context, CardStatusEnum.Inactive);
+        var service = new CardsService(context, Mapper, new PasswordHasher<Customer>());
 
         // Act & Assert
-        Assert.Equal(ServiceError.CardInactive, (await service.DeleteCard("something", 1)).Error);
+        Assert.Equal(ServiceError.CardInactive, (await service.DeleteCard("customer-1", cardId)).Error);
     }
 
     [Fact]
     public async Task DeleteCard_ReturnsHasBalanceIfBalanceNotZero()
     {
         // Arrange
-        var (service, _) = Arrange(new List<Card> { NewCard(1, "something", balance: 100M, pinNumber: "0000") });
+
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        await new SeedData(_factory).CreateAsync(context,
+            new SeedData.CardSeed("12345678", "customer-1", 100M, (int)CardStatusEnum.Active, false)
+        );
+        var service = new CardsService(context, Mapper, new PasswordHasher<Customer>());
+        var cardId = await context.Cards.Where(c => c.UserId == "customer-1").Select(c => c.Id).SingleAsync();
 
         // Act & Assert
-        Assert.Equal(ServiceError.HasBalance, (await service.DeleteCard("something", 1)).Error);
+        Assert.Equal(ServiceError.HasBalance, (await service.DeleteCard("customer-1", cardId)).Error);
     }
 
     // Needs a real schema: the mocked context has no indexes, so it would accept the duplicate.
     [Fact]
     public async Task SaveCard_WithDuplicateCardNumber_IsRejectedByUniqueIndex()
     {
-        // Arrange: seed card 1, whose CardNumber is "0000000000000001"
-        using var database = await SqliteTestDatabase.CreateAsync(new SqliteTestDatabase.CardSeed(1, "12345678", "customer-1", 0M, (int)CardStatusEnum.Active, false));
-        await using var context = database.CreateContext();
-
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        await new SeedData(_factory).CreateAsync(context, new SeedData.CardSeed("12345678", "customer-1", 0M, (int)CardStatusEnum.Active, false));
+        
         context.Cards.Add(new Card
         {
-            CardNumber = "0000000000000001", // same as the seeded card
-            AccountNumber = "87654321",      // different, so only CardNumber clashes
+            CardNumber = (await context.Cards.SingleAsync()).CardNumber, 
+            AccountNumber = "87654321",     
             StatusTypeId = (int)CardStatusEnum.Active,
             CreatedDateTime = DateTime.UtcNow,
             Balance = 0M,
             UserId = "customer-1",
             AccountId = 1
         });
-
+    
         // Act & Assert
         await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
     }
@@ -233,64 +242,80 @@ public class CardServiceTests
     [Fact]
     public async Task DeleteCard_ReturnsSuccessIfCardNotBlocked()
     {
-        var (service, _) = Arrange(new List<Card> { NewCard(1, "something", pinNumber: "0000", isBlocked: false) });
-        var result = await service.BlockCard("something", 1);
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        await new SeedData(_factory).CreateAsync(context, new SeedData.CardSeed("12345678", "customer-1", 0M, (int)CardStatusEnum.Active, false));
+        var service = new CardsService(context, Mapper, new PasswordHasher<Customer>());
+        var result = await service.BlockCard("customer-1", 1);
         Assert.True(result.Succeeded);
     }
 
     [Fact]
     public async Task BlockCard_ReturnsBlockedIfCardAlreadyBlocked()
     {
-        var (service, _) = Arrange(new List<Card> { NewCard(1, "something", pinNumber: "0000", isBlocked: true) });
-        Assert.Equal(ServiceError.CardBlocked, (await service.BlockCard("something", 1)).Error);
-    }
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var cardId = await SeedOwnedCardAsync(context, isBlocked: true);
+        var service = new CardsService(context, Mapper, new PasswordHasher<Customer>());
 
-    [Fact]
-    public async Task BlockCard_ReturnsErrorIfCardInactive()
-    {
-        var (service, _) = Arrange(new List<Card> { NewCard(1, "something", pinNumber: "0000", isBlocked: false, status: CardStatusEnum.Inactive) });
-        Assert.Equal(ServiceError.CardInactive, (await service.BlockCard("something", 1)).Error);
+        Assert.Equal(ServiceError.CardBlocked, (await service.BlockCard("customer-1", cardId)).Error);
     }
 
     [Fact]
     public async Task BlockCard_ReturnsInactiveIfCardInactive()
     {
-        var (service, _) = Arrange(new List<Card> { NewCard(1, "something", pinNumber: "0000", isBlocked: false, status: CardStatusEnum.Inactive) });
-        Assert.Equal(ServiceError.CardInactive, (await service.BlockCard("something", 1)).Error);
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        await new SeedData(_factory).CreateAsync(context,
+            new SeedData.CardSeed("12345678", "customer-1", 0M, (int)CardStatusEnum.Inactive, false)
+        );
+
+        Assert.Equal(ServiceError.CardInactive, (await new CardsService(context, Mapper, new PasswordHasher<Customer>()).BlockCard("customer-1", 1)).Error);
     }
 
 
     [Fact]
     public async Task UpdateCardLimit_RejectsValueLessThanOnePound()
     {
-        var (service, _) = Arrange(new List<Card>{ NewCard(1, "something", pinNumber: "0000", isBlocked: false, limit: 100M) });
-        var result = await service.UpdateCardLimit("something", 1, new CardLimitVM { NewLimit = 0.5M });
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        await new SeedData(_factory).CreateAsync(context,
+            new SeedData.CardSeed("12345678", "customer-1", 0M, (int)CardStatusEnum.Active, false, 100M)
+        );
+        var service = new CardsService(context, Mapper, new PasswordHasher<Customer>());
+        var result = await service.UpdateCardLimit("customer-1", 1, new CardLimitVM { NewLimit = 0.5M });
         Assert.Equal(ServiceError.Invalid, result.Error);
     }
 
     [Fact]
     public async Task UpdateCardLimit_RejectsValueMoreThanTenThousand()
     {
-        var (service, _) = Arrange(new List<Card>{ NewCard(1, "something", pinNumber: "0000", isBlocked: false, limit: 100M) });
-        var result = await service.UpdateCardLimit("something", 1, new CardLimitVM { NewLimit = 10001M });
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        await new SeedData(_factory).CreateAsync(context,
+            new SeedData.CardSeed("12345678", "customer-1", 100M, (int)CardStatusEnum.Active, false)
+        );
+        var service = new CardsService(context, Mapper, new PasswordHasher<Customer>());
+        var result = await service.UpdateCardLimit("customer-1", 1, new CardLimitVM { NewLimit = 10001M });
         Assert.Equal(ServiceError.Invalid, result.Error);
     }
 
     [Fact]
     public async Task UnblockCard_AllowsWithdrawalAgain()
     {
-        using var database = await SqliteTestDatabase.CreateAsync(new SqliteTestDatabase.CardSeed(1, "12345678", "customer-1", 500M, 1, true));
-        await using var context = database.CreateContext();
-        var hasher = new PasswordHasher<Customer>();
-        var service = new CardsService(context, Mapper, hasher);
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        await new SeedData(_factory).CreateAsync(context, new SeedData.CardSeed("12345678", "customer-1", 500M, (int)CardStatusEnum.Active, true));
+        var cardId = await context.Cards.Where(c => c.UserId == "customer-1").Select(c => c.Id).SingleAsync();
+        var service = new CardsService(context, Mapper, new PasswordHasher<Customer>());
         var transactions = new TransactionsService(context, Mapper);
-        
-        var blocked = await transactions.Withdraw("customer-1", new AmountVM{ Id = 1, Amount = 10M });
+
+        var blocked = await transactions.Withdraw("customer-1", new AmountVM { Id = cardId, Amount = 10M });
         Assert.Equal(ServiceError.CardBlocked, blocked.Error);
-        
-        Assert.True((await service.UnblockCard("customer-1", 1)).Succeeded);
-        
-        var unblocked = await transactions.Withdraw("customer-1", new AmountVM{ Id = 1, Amount = 10M });
+
+        Assert.True((await service.UnblockCard("customer-1", cardId)).Succeeded);
+
+        var unblocked = await transactions.Withdraw("customer-1", new AmountVM { Id = cardId, Amount = 10M });
         Assert.True(unblocked.Succeeded);
     }
 }

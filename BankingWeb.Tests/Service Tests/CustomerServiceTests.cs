@@ -5,92 +5,100 @@ using BankingWeb.Core.Services;
 using BankingWeb.Core.Services.Accounts;
 using BankingWeb.Core.Services.Customers;
 using BankingWeb.Data;
+using BankingWeb.Tests.Integration_Tests.Helpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using MockQueryable.Moq;
 using Moq;
 
 namespace BankingWeb.Tests.Service_Tests;
 
-public class CustomerServiceTests
+[Collection("Database")]
+public class CustomerServiceTests(BankingWebApplicationFactory factory):IAsyncLifetime
 {
+    private readonly BankingWebApplicationFactory _factory = factory;
+    public Task InitializeAsync() => _factory.ResetDataAsync();
+    public Task DisposeAsync() => Task.CompletedTask;
     private static readonly IMapper Mapper = new MapperConfiguration(cfg => cfg.AddProfile<AutoMapperProfile>(), NullLoggerFactory.Instance).CreateMapper();
 
-    private static Customer CurrentCustomer(string id = "1", string email = "tester@localhost.com") => new()
+    private async Task<Customer> SeededCustomerAsync(ApplicationDbContext context, string username = "user", string email = "test@mail.com", string city = "City")
     {
-        Id = id,
-        Email = email,
-        UserName = email,
-        FirstName = "James",
-        LastName = "Brown",
-        DateOfBirth = new DateOnly(1950, 12, 11),
-        Address1 = "Beagel street",
-        Address2 = "",
-        City = "London",
-        Postcode = "SW1A 1AA"
-    };
+   
+        await new SeedData(_factory).CreateCustomerAsync(context,
+            new SeedData.CustomerSeed(username, "Test", "User", email, email, city, "AB1 2CD", new DateOnly(1990,1,1), "Password","1 Street")
+        );
 
-    private static UpdateDetailsVM UpdateVm() => new()
-    {
-        FirstName = "James",
-        Email = "tester@localhost.com"
-    };
-
-    private static (CustomerServices service, Mock<IAccountsServices> accounts) Arrange(Customer? customer = null)
-    {
-        var options = new DbContextOptionsBuilder<ApplicationDbContext>().Options;
-        var db = new Mock<ApplicationDbContext>(options);
-        var customers = customer is null ? new List<Customer>() : new List<Customer> { customer };
-        db.Setup(c => c.Users).Returns(customers.BuildMockDbSet().Object);
-
-        var accounts = new Mock<IAccountsServices>();
-        var service = new CustomerServices(db.Object, Mapper, accounts.Object);
-        return (service, accounts);
+        var customer = await context.Users.SingleAsync(c => c.UserName == username);
+    
+        return customer;
     }
 
     [Fact]
     public async Task GetCustomer_ReturnsCustomerDetails()
     {
-        var (service, _) = Arrange(CurrentCustomer("2"));
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
 
-        var result = await service.GetCustomer("2");
+        var service = new CustomerServices(context, Mapper, new Mock<IAccountsServices>().Object);
+        var customer = await SeededCustomerAsync(context);
+
+        var result = await service.GetCustomer(customer.Id);
 
         Assert.NotNull(result);
-        Assert.Equal("2", result.Id);
-        Assert.Equal("James", result.FirstName);
-        Assert.Equal("tester@localhost.com", result.Email);
+        Assert.Equal("Test", result.FirstName);
+        Assert.Equal("User", result.LastName);
         Assert.True(string.IsNullOrEmpty(result.ConfirmEmail));
     }
 
     [Fact]
     public async Task GetCustomer_ReturnsNull_ifNotFound()
     {
-        var (service, _) = Arrange();
-        var result = await service.GetCustomer("1");
+
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        
+        await SeededCustomerAsync(context);
+
+        var service = new CustomerServices(context, Mapper, new Mock<IAccountsServices>().Object);
+
+        var result = await service.GetCustomer("nonexistent");
         Assert.Null(result);
     }
 
     [Fact]
     public async Task UpdateCustomerDetails_DelegatesToAccountsServiceWithCustomerId()
     {
-        var (service, accounts) = Arrange();
-        var vm = UpdateVm();
-        accounts.Setup(a => a.UpdateUserDetails("3", vm)).ReturnsAsync(ServiceResult.Success());
 
-        var result = await service.UpdateCustomerDetails("3", vm);
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        
+
+        var customer = await SeededCustomerAsync(context);
+        var accounts = new Mock<IAccountsServices>();
+        accounts.Setup(a => a.UpdateUserDetails(customer.Id, It.IsAny<UpdateDetailsVM>())).ReturnsAsync(ServiceResult.Success());
+
+        var service = new CustomerServices(context, Mapper, accounts.Object);
+
+        var result = await service.UpdateCustomerDetails(customer.Id, new UpdateDetailsVM());
 
         Assert.True(result.Succeeded);
-        accounts.Verify(a => a.UpdateUserDetails("3", vm), Times.Once);
+        accounts.Verify(a => a.UpdateUserDetails(customer.Id, It.IsAny<UpdateDetailsVM>()), Times.Once);
     }
 
     [Fact]
     public async Task UpdateCustomerDetails_PassesFailureThrough()
     {
-        var (service, accounts) = Arrange();
-        accounts.Setup(a => a.UpdateUserDetails(It.IsAny<string>(), It.IsAny<UpdateDetailsVM>()))
-            .ReturnsAsync(ServiceResult.Fail(ServiceError.EmailTaken));
 
-        var result = await service.UpdateCustomerDetails("1", UpdateVm());
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        
+        var customer = await SeededCustomerAsync(context);
+        var accounts = new Mock<IAccountsServices>();
+        accounts.Setup(a => a.UpdateUserDetails(customer.Id, It.IsAny<UpdateDetailsVM>())).ReturnsAsync(ServiceResult.Fail(ServiceError.EmailTaken));
+
+        var service = new CustomerServices(context, Mapper, accounts.Object);
+
+        var result = await service.UpdateCustomerDetails(customer.Id, new UpdateDetailsVM());
 
         Assert.Equal(ServiceError.EmailTaken, result.Error);
     }
