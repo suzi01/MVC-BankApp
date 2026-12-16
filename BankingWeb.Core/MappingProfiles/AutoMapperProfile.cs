@@ -26,13 +26,14 @@ public class AutoMapperProfile:Profile
         .ForMember(d => d.Date, o => o.MapFrom(s => s.TransactionDate))
         .ForMember(d => d.Type, o => o.MapFrom(s => ((TransactionTypeEnum)s.TransactionTypeId).ToString()));
 
-        CreateMap<RegisterVM,Customer>()
-        .ForMember(d => d.UserName, o => o.MapFrom(s => s.Email));
+        CreateMap<RegisterVM,Customer>();
+        // .ForMember(d => d.UserName, o => o.MapFrom(s => s.Email));
 
         CreateMap<UpdateDetailsVM, Customer>()
-        .ForAllMembers(o => o.Condition((src, dest, srcMember) => 
-        srcMember is not null && 
-        (srcMember is not string s || string.IsNullOrWhiteSpace(s))));
+        .ForMember(d => d.Id, o => o.Ignore());
+
+        CreateMap<Customer, UpdateDetailsVM>();
+
 
         CreateMap<Customer, CustomerDetailsVM>();
     }

@@ -5,6 +5,7 @@ namespace BankingWeb.Core.Services.Customers;
 
 public interface ICustomerServices
 {
-    Task<CustomerDetailsVM?> GetCustomer(string id);
+    Task<UpdateDetailsVM?> GetCustomer(string id);
     Task<ServiceResult> UpdateCustomerDetails(string customerId, UpdateDetailsVM updateDetailsVm);
+
 }

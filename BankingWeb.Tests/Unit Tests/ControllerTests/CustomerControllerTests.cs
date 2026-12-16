@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using BankingWeb.Core.Services.Customers;
 using BankingWeb.Data;
 using BankingWeb.Web.Controllers;
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
 
 namespace BankingWeb.Tests.Unit_Tests.ControllerTests;
 
@@ -22,10 +23,10 @@ public class CustomerControllerTests
     [Fact]
     public async Task GetCustomer_ReturnsLoginViewWithUserDetails()
     {
-        _mockCustomerServices.Setup(s => s.GetCustomer("something")).Returns(Task.FromResult<CustomerDetailsVM?>(new CustomerDetailsVM()));
+        _mockCustomerServices.Setup(s => s.GetCustomer("something")).Returns(Task.FromResult<UpdateDetailsVM?>(new UpdateDetailsVM()));
         var controller = CreateCustomerController();
 
-        var result = await controller.CustomerDetails("something");
+        var result = await controller.CustomerDetails();
         Assert.IsType<ViewResult>(result);
 
     }
@@ -37,8 +38,34 @@ public class CustomerControllerTests
         var controller = CreateCustomerController();
 
         var result = await controller.UpdateDetails(new UpdateDetailsVM{FirstName = "test"});
-        var viewResult = Assert.IsType<RedirectToActionResult>(result);
-        Assert.Equal("CustomerDetails", viewResult.ActionName);
+        var redirect = Assert.IsType<RedirectToActionResult>(result);
+        Assert.Equal("CustomerDetails", redirect.ActionName);
+        Assert.NotNull(controller.TempData["SuccessMessage"]);
+    }
+
+    [Fact]
+    public async Task UpdateDetails_EmailTaken_AddsErrorToEmailField()
+    {
+        _mockCustomerServices.Setup(s => s.UpdateCustomerDetails("something", It.IsAny<UpdateDetailsVM>())).ReturnsAsync(ServiceResult.Fail(ServiceError.EmailTaken));
+        var controller = CreateCustomerController();
+
+        var result = await controller.UpdateDetails(new UpdateDetailsVM());
+
+        var view = Assert.IsType<ViewResult>(result);
+        Assert.Equal("CustomerDetails", view.ViewName);
+        Assert.Equal("That email is already in use.", controller.ModelState[nameof(UpdateDetailsVM.Email)]!.Errors.Single().ErrorMessage);
+    }
+
+    [Fact]
+    public async Task UpdateDetails_EmailMismatch_AddsErrorToConfirmEmailField()
+    {
+        _mockCustomerServices.Setup(s => s.UpdateCustomerDetails("something", It.IsAny<UpdateDetailsVM>())).ReturnsAsync(ServiceResult.Fail(ServiceError.EmailMismatch));
+        var controller = CreateCustomerController();
+
+        var result = await controller.UpdateDetails(new UpdateDetailsVM());
+
+        Assert.IsType<ViewResult>(result);
+        Assert.True(controller.ModelState.ContainsKey(nameof(UpdateDetailsVM.ConfirmEmail)));
     }
 
     [Fact]
@@ -78,7 +105,8 @@ public class CustomerControllerTests
             ControllerContext = new ControllerContext
             {
                 HttpContext = httpContext
-            }
+            },
+            TempData = new TempDataDictionary(httpContext, Mock.Of<ITempDataProvider>())
         };
     }
 }

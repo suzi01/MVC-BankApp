@@ -11,16 +11,14 @@ namespace BankingWeb.Web.Controllers;
 public class CustomerController(ICustomerServices customerServices) : Controller
 {
     [HttpGet]
-    public async Task<IActionResult> CustomerDetails(string id)
+    public async Task<IActionResult> CustomerDetails()
     {
         var customerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrEmpty(customerId))
         {
             return Challenge();
         }
-        if(id != customerId){ 
-            return Forbid(); 
-        }
+
         var customerDetails = await customerServices.GetCustomer(customerId);
         if (customerDetails == null)
         {
@@ -35,18 +33,36 @@ public class CustomerController(ICustomerServices customerServices) : Controller
     {
         if (!ModelState.IsValid)
         {
-            return View(model);
+            return View("CustomerDetails",model);
         }
         var customerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrEmpty(customerId))
         {
             return Challenge();
         }
+
         var result = await customerServices.UpdateCustomerDetails(customerId, model);
         if (result.Error == ServiceError.NotFound) 
         {
             return NotFound();
         }
+        if (!result.Succeeded)
+        {
+            switch (result.Error)
+            {
+                case ServiceError.EmailTaken:
+                    ModelState.AddModelError(nameof(model.Email), "That email is already in use.");
+                    break;
+                case ServiceError.EmailMismatch:
+                    ModelState.AddModelError(nameof(model.ConfirmEmail), "Confirm your new email address.");
+                    break;
+                default:
+                    ModelState.AddModelError(string.Empty, "Update failed. Please try again.");
+                    break;
+            }
+            return View("CustomerDetails", model);
+        }
+        TempData["SuccessMessage"] = "Your details have been updated.";
         return RedirectToAction("CustomerDetails");
     }
 }

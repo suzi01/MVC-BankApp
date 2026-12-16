@@ -44,5 +44,6 @@ public class RegisterVM
     [Required]
     public string City { get; set; }
     [Required]
+    [RegularExpression(@"^[A-Za-z]{1,2}\d[A-Za-z\d]?\s?\d[A-Za-z]{2}$", ErrorMessage = "Enter a valid UK postcode.")]
     public string Postcode { get; set; } 
 }

@@ -1,5 +1,6 @@
 using AutoMapper;
 using BankingWeb.Core.Models.Account;
+using BankingWeb.Core.Models.Customer;
 using BankingWeb.Core.Services.Cards;
 using BankingWeb.Data;
 using Microsoft.AspNetCore.Identity;
@@ -88,6 +89,56 @@ public class AccountsServices(UserManager<Customer> userManager, SignInManager<C
             }
             foreach(var card in validCards)
                 card.StatusTypeId = (int)CardStatusEnum.Inactive;
+        }
+        return ServiceResult.Success();
+    }
+
+    private async Task<ServiceResult> UpdateEmail(Customer user, string email)
+    {
+        var emailExists = await userManager.FindByEmailAsync(email);
+        if(emailExists != null && emailExists.Id != user.Id)
+        {
+            return ServiceResult.Fail(ServiceError.EmailTaken);
+        }
+        var result = await userManager.SetEmailAsync(user, email);
+        return result.Succeeded ? ServiceResult.Success() : ServiceResult.Fail(ServiceError.Invalid);
+    }
+
+    public async Task<ServiceResult> UpdateUserDetails(string customerId, UpdateDetailsVM updateDetails)
+    {
+        var user = await userManager.FindByIdAsync(customerId);
+        if(user == null)
+        {
+            return ServiceResult.Fail(ServiceError.NotFound);
+        }
+
+        var emailChanged = !string.Equals(user.Email, updateDetails.Email, StringComparison.OrdinalIgnoreCase);
+        if(emailChanged)
+        {
+            if(!string.Equals(updateDetails.Email, updateDetails.ConfirmEmail, StringComparison.OrdinalIgnoreCase))
+            {
+                return ServiceResult.Fail(ServiceError.EmailMismatch);
+            }
+            var result = await UpdateEmail(user, updateDetails.Email);
+            if(!result.Succeeded)
+            {
+                return result;
+            }
+        }
+
+        // UserName, DateOfBirth and Id are deliberately not editable (§6B).
+        user.FirstName = updateDetails.FirstName;
+        user.LastName = updateDetails.LastName;
+        user.PhoneNumber = updateDetails.PhoneNumber;
+        user.Address1 = updateDetails.Address1 ?? string.Empty;
+        user.Address2 = updateDetails.Address2;
+        user.City = updateDetails.City;
+        user.Postcode = updateDetails.Postcode;
+
+        var update = await userManager.UpdateAsync(user);
+        if(!update.Succeeded) 
+        {
+            return ServiceResult.Fail(ServiceError.Invalid);
         }
         return ServiceResult.Success();
     }
