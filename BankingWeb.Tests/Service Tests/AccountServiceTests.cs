@@ -14,6 +14,8 @@ using Microsoft.Extensions.Options;
 using Moq;
 using Microsoft.Extensions.DependencyInjection;
 using BankingWeb.Tests.Integration_Tests.Helpers;
+using System.Security.Claims;
+using BankingWeb.Core.Services.Cards;
 
 namespace BankingWeb.Tests.Service_Tests;
 
@@ -45,6 +47,12 @@ public class AccountServiceTests(BankingWebApplicationFactory factory):IAsyncLif
         };
         var httpContextAccessor = new Mock<IHttpContextAccessor>();
         httpContextAccessor.Setup(a => a.HttpContext).Returns(httpContext);
+        
+        authService.Setup(a => a.AuthenticateAsync(It.IsAny<HttpContext>(), It.IsAny<string>()))
+            .ReturnsAsync(AuthenticateResult.Success(new AuthenticationTicket(
+                new ClaimsPrincipal(new ClaimsIdentity()),
+                new AuthenticationProperties(),
+                IdentityConstants.ApplicationScheme)));
 
         return new SignInManager<Customer>(
             userManager,
@@ -70,6 +78,13 @@ public class AccountServiceTests(BankingWebApplicationFactory factory):IAsyncLif
         Postcode = "LND 23P"
     };
 
+    private static ChangePasswordVM ChangePasswordVM( string old = "Password@123", string newPass = "NewPass@123", string confirm = "") => new()
+    {
+        OldPassword = old,
+        NewPassword = newPass,
+        ConfirmPassword = confirm == "" ? newPass : confirm
+    };
+
     private static LoginVM LoginVm(string user = "tester@localhost.com", string password = "P@ssword1") => new()
     {
         Username = user,
@@ -89,6 +104,11 @@ public class AccountServiceTests(BankingWebApplicationFactory factory):IAsyncLif
         Address2 = address2
     };
 
+   private static SeedData.CardSeed NewCards(string accountNumber = "124515", string customerId = TesterUserName, decimal balance = 0M, int statusId = 1, bool isBlocked = false, decimal limit=100) =>
+        new(accountNumber, customerId, balance, statusId, isBlocked, limit);
+
+    private static CloseAccountVM CloseAccountVm(string password) => new() { Password = password };
+
     private static SeedData.CustomerSeed NewCustomer(string username = TesterUserName, string email = "tester@mail.com", string address2 = "") =>
         new(username, "Test", "User", email, email, "City", "AB1 2CD", new DateOnly(1990, 1, 1), "Password@123", "1 Street", address2);
 
@@ -102,6 +122,8 @@ public class AccountServiceTests(BankingWebApplicationFactory factory):IAsyncLif
     private async Task ArrangeAsync(params SeedData.CustomerSeed[] customers) =>
         await new SeedData(_factory).CreateCustomerAsync(Db, customers);
 
+    private async Task ArrangeCardAsync(params SeedData.CardSeed[] cards) =>
+        await new SeedData(_factory).CreateAsync(Db, cards);
     private async Task<string> TesterIdAsync() => (await Db.Users.SingleAsync(u => u.UserName == TesterUserName)).Id;
 
     private async Task<Customer> SavedTesterAsync() => await Db.Users.SingleAsync(u => u.UserName == TesterUserName);
@@ -233,5 +255,100 @@ public class AccountServiceTests(BankingWebApplicationFactory factory):IAsyncLif
         var result = await NewService().UpdateUserDetails("wrong-id",
             NewDetailsVm("tester@mail.com", address1: "", address2: ""));
         Assert.Equal(ServiceError.NotFound, result.Error);
+    }
+
+    [Fact]
+    public async Task UpdatePassword_FailsIfCurrentPasswordWrong()
+    {
+        await ArrangeAsync(NewCustomer());
+        var result = await NewService().ChangePassword(
+            ChangePasswordVM(old: "wrong"),await TesterIdAsync());
+        Assert.False(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task UpdatePassword_ChangesStoredPassword()
+    {
+        await ArrangeAsync(NewCustomer());
+        var oldHash = (await SavedTesterAsync()).PasswordHash;
+
+        var result = await NewService().ChangePassword(
+            ChangePasswordVM(old: "Password@123", newPass: "NewPass@123"),await TesterIdAsync());
+
+        Assert.True(result.Succeeded);
+        var saved = await Db.Users.AsNoTracking().SingleAsync(u => u.UserName == TesterUserName);
+        Assert.NotEqual(oldHash, saved.PasswordHash);
+    }
+
+    [Fact]
+    public async Task ChangePassword_FailsForUnknownCustomer()
+    {
+        await ArrangeAsync(NewCustomer());
+        var result = await NewService().ChangePassword(
+            ChangePasswordVM(old: "Password@123", newPass: "NewPass@123"),"not-id");
+        Assert.False(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task CloseAccount_FailsIfPasswordWrong()
+    {
+        await ArrangeAsync(NewCustomer());
+        var result = await NewService().CloseAccount(await TesterIdAsync(), CloseAccountVm("wrong"));
+        Assert.Equal(ServiceError.WrongPassword, result.Error);
+    }
+
+    [Fact]
+    public async Task CloseAccount_SucceedsWithCorrectPassword()
+    {
+        await ArrangeCardAsync(NewCards());
+        var result = await NewService().CloseAccount(await TesterIdAsync(), CloseAccountVm("Password@123"));
+        Assert.True(result.Succeeded);
+        
+        var customerId = await TesterIdAsync();
+        var account = await Db.Accounts.AsNoTracking().Include(a => a.Cards).SingleAsync(a => a.UserId == customerId);
+        Assert.Equal((int)CardStatusEnum.Inactive, account.StatusTypeId);
+        Assert.All(account.Cards!, c => Assert.Equal((int)CardStatusEnum.Inactive, c.StatusTypeId));
+    }
+
+    [Fact]
+    public async Task CloseAccount_IgnoresBalanceOnAlreadyClosedCard()
+    {
+        await ArrangeCardAsync(NewCards(balance: 100M, statusId: (int)CardStatusEnum.Inactive));
+        var result = await NewService().CloseAccount(await TesterIdAsync(), CloseAccountVm("Password@123"));
+        Assert.True(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task CloseAccount_FailsIfCardHasBalance()
+    {
+        await ArrangeCardAsync(NewCards(balance: 100M));
+        var result = await NewService().CloseAccount(await TesterIdAsync(), CloseAccountVm("Password@123"));
+        Assert.False(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task CloseAccount_FailsIfOneCardHasBalanceAndOneIsZero()
+    {
+        await ArrangeCardAsync([NewCards(balance: 100M), NewCards(accountNumber: "123665")]);
+        var result = await NewService().CloseAccount(await TesterIdAsync(), CloseAccountVm("Password@123"));
+        Assert.False(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task CloseAccount_ClosedAccountCannotLogin()
+    {
+        await ArrangeCardAsync(NewCards());
+        var customerId = await TesterIdAsync();
+        await NewService().CloseAccount(customerId, CloseAccountVm("Password@123"));
+        var result = await NewService().LoginUser(LoginVm(TesterUserName, "Password@123"));
+        Assert.Equal(SignInResult.NotAllowed, result);
+    }
+    
+    [Fact]
+    public async Task CloseAccount_FailsIfBlockedCardHasBalance()
+    {
+        await ArrangeCardAsync(NewCards(isBlocked: true, balance: 100M));
+        var result = await NewService().CloseAccount(await TesterIdAsync(), CloseAccountVm("Password@123"));
+        Assert.False(result.Succeeded);
     }
 }

@@ -4,6 +4,7 @@ using BankingWeb.Core.Models.Customer;
 using BankingWeb.Core.Services.Cards;
 using BankingWeb.Data;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 
 namespace BankingWeb.Core.Services.Accounts;
 
@@ -50,7 +51,24 @@ public class AccountsServices(UserManager<Customer> userManager, SignInManager<C
 
     public async Task<SignInResult> LoginUser(LoginVM model)
     {
-        return await signInManager.PasswordSignInAsync(model.Username, model.Password, model.RememberMe, lockoutOnFailure: true);
+        var user = await userManager.FindByNameAsync(model.Username);
+        if(user == null)
+        {
+            return SignInResult.Failed;
+        }
+        // CheckPasswordSignInAsync records failed attempts and enforces lockout; UserManager.CheckPasswordAsync does not.
+        var passwordResult = await signInManager.CheckPasswordSignInAsync(user, model.Password, lockoutOnFailure: true);
+        if(!passwordResult.Succeeded)
+        {
+            return passwordResult;
+        }
+        var account = await context.Accounts.FirstOrDefaultAsync(a => a.UserId == user.Id);
+        if(account != null && account.StatusTypeId != (int)CardStatusEnum.Active)
+        {
+            return SignInResult.NotAllowed;
+        }
+        await signInManager.SignInAsync(user, model.RememberMe);
+        return SignInResult.Success;
     }
 
     public async Task LogoutUser()
@@ -72,25 +90,37 @@ public class AccountsServices(UserManager<Customer> userManager, SignInManager<C
         return result;
     }
 
-    public async Task<ServiceResult> CloseAccount(string customerId)
+    public async Task<ServiceResult> CloseAccount(string customerId, CloseAccountVM model)
     {
         var user = await userManager.FindByIdAsync(customerId);
         if(user != null)
         {
-            var account = context.Accounts.FirstOrDefault(a => a.UserId == user.Id);
+            var matchingPassword = await userManager.CheckPasswordAsync(user, model.Password);
+            if (!matchingPassword)
+            {
+                return ServiceResult.Fail(ServiceError.WrongPassword);
+            }
+            var account = await context.Accounts.Include(a => a.Cards).FirstOrDefaultAsync(a => a.UserId == user.Id);
             if(account == null)
             {
                 return ServiceResult.Fail(ServiceError.NotFound);
             }
-            var validCards = account?.Cards?.Where(c => c.StatusTypeId == (int)CardStatusEnum.Active && c.Balance == 0);
-            if(validCards?.Any() != true) 
+            // TODO: "every goal at £0, delete empty goals";
+            var hasBalance = account.Cards.Any(c => c.StatusTypeId == (int)CardStatusEnum.Active && c.Balance != 0);
+            if(hasBalance) 
             {
-                return ServiceResult.Fail(ServiceError.Invalid);
+                return ServiceResult.Fail(ServiceError.HasBalance);
             }
-            foreach(var card in validCards)
+            foreach(var card in account.Cards)
+            {
                 card.StatusTypeId = (int)CardStatusEnum.Inactive;
+            }
+            
+            account.StatusTypeId = (int)CardStatusEnum.Inactive;
+            await context.SaveChangesAsync();
+            return ServiceResult.Success();
         }
-        return ServiceResult.Success();
+        return ServiceResult.Fail(ServiceError.NotFound);
     }
 
     private async Task<ServiceResult> UpdateEmail(Customer user, string email)
@@ -142,4 +172,5 @@ public class AccountsServices(UserManager<Customer> userManager, SignInManager<C
         }
         return ServiceResult.Success();
     }
+
 }

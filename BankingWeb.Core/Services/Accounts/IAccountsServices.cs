@@ -13,7 +13,7 @@ public interface IAccountsServices
     Task LogoutUser();
     Task<IdentityResult> ChangePassword(ChangePasswordVM model, string CustomerId);
 
-    Task<ServiceResult> CloseAccount(string customerId);
+    Task<ServiceResult> CloseAccount(string customerId, CloseAccountVM model);
 
     Task<ServiceResult> UpdateUserDetails(string customerId, UpdateDetailsVM updateDetails);
     

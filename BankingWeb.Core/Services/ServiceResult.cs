@@ -19,7 +19,8 @@ public enum ServiceError
     CardBlocked,
     LimitExceeded,
     EmailTaken,
-    EmailMismatch
+    EmailMismatch,
+    WrongPassword,
 }
 
 public record ServiceResult(ServiceError Error = ServiceError.None)

@@ -1,0 +1,17 @@
+@model BankingWeb.Core.Models.Account.CloseAccountVM
+
+<h2>Close Account</h2>
+
+<p>Are you sure you want to close this account? Once done, you will lose access. </p>
+
+<p>Enter your password to confirm.</p>
+<form asp-action="CloseAccount" method="post">
+    <div asp-validation-summary="ModelOnly"></div>
+    <div>
+        <label asp-for="Password"></label>
+        <input asp-for="Password" type="password" />
+    </div>
+    <button type="submit">Close</button>
+</form>
+
+<a asp-controller="Cards" asp-action="Index">Cancel</a>

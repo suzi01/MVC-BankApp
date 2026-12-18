@@ -110,7 +110,8 @@ public class SeedData(WebApplicationFactory<Program> factory)
             db.Users.Add(new Customer
             {
                 Id = customerId, UserName = customerId, FirstName = "Test", NormalizedUserName = customerId.ToUpper(), LastName = "User", Address1 = "1 Street",
-                City = "City", Postcode = "AB1 2CD", DateOfBirth = new DateOnly(1990, 1, 1), DateCreated = DateTime.UtcNow
+                City = "City", Postcode = "AB1 2CD", DateOfBirth = new DateOnly(1990, 1, 1), DateCreated = DateTime.UtcNow, PasswordHash = _hasher.HashPassword(null, "Password@123"),
+                Email= $"{customerId}@mail.com", EmailConfirmed = true
             });
         }
         await db.SaveChangesAsync();
