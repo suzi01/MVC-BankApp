@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 using System.Security.Claims;
+using BankingWeb.Core.Models;
 using BankingWeb.Core.Models.Transaction;
 using BankingWeb.Core.Services;
 using BankingWeb.Core.Services.Transactions;
@@ -117,13 +118,30 @@ public class TransactionsController(ITransactionsService transactionsService):Co
     }
     
     [HttpGet]
-    public async Task<IActionResult> History(int id, TransactionTypeEnum? type, DateTime? from, DateTime? to)
+    public async Task<IActionResult> History(int id, int page = 1, TransactionTypeEnum? type = null, DateTime? from = null, DateTime? to = null, string search = "")
     {
         var customerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if(string.IsNullOrEmpty(customerId))
+        {
             return Challenge();
+        }
 
-        var transactions = await transactionsService.GetTransactions( id, customerId, type, from, to);
-        return View(transactions);
+        search = string.IsNullOrWhiteSpace(search) ? "" : search.Trim()[..Math.Min(search.Trim().Length, 100)];
+
+        var model = new TransactionsSearchVM { Search = search, From = from, To = to, Type = type };
+
+        if(from > to)
+        {
+            ModelState.AddModelError(string.Empty, "From date must be before to date.");
+            return View(model);
+        }
+        var transactions = await transactionsService.GetTransactions( id, page, customerId, type, from, to, search);
+        if(transactions == null)
+        {
+            return NotFound();
+        }
+
+        model.Transactions = transactions;
+        return View(model);
     }
 }

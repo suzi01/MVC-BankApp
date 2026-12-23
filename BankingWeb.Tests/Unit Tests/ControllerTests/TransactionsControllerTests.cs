@@ -175,7 +175,7 @@ public class TransactionsControllerTests
     [Fact]
     public async Task History_ReturnsViewWithTransactions()
     {
-        _mockTransactionsService.Setup(s => s.GetTransactions(1, "something", null, null,null))
+        _mockTransactionsService.Setup(s => s.GetTransactions(1,1, "something", null, null,null))
                .ReturnsAsync( new PaginatedList<TransactionsVM>(
                   [new() { Date = DateTime.Now, Amount = 100, Type = "Deposit", Description = "Initial deposit", BalanceAfter = 100M }],
                   1,
@@ -184,9 +184,66 @@ public class TransactionsControllerTests
         
         var controller = CreateTransactionsController();
 
-        var result = await controller.History(1, null, null, null);
+        var result = await controller.History(1,1, null, null, null);
+
+        var view = Assert.IsType<ViewResult>(result);
+        var model = Assert.IsType<TransactionsSearchVM>(view.Model);
+        Assert.Single(model.Transactions!.Items);
+    }
+
+    [Fact]
+    public async Task History_ReturnsNotFoundForAnotherCustomersCard()
+    {
+        _mockTransactionsService.Setup(s => s.GetTransactions(1, 1, "something", null, null, null, "", 10))
+            .ReturnsAsync((PaginatedList<TransactionsVM>?)null);
+        var controller = CreateTransactionsController();
+
+        var result = await controller.History(1);
+
+        Assert.IsType<NotFoundResult>(result);
+    }
+
+    [Fact]
+    public async Task History_FromAfterTo_ReturnsViewWithErrorAndSkipsService()
+    {
+        var controller = CreateTransactionsController();
+
+        var result = await controller.History(1, from: DateTime.Today, to: DateTime.Today.AddDays(-1));
+
+        var view = Assert.IsType<ViewResult>(result);
+        Assert.IsType<TransactionsSearchVM>(view.Model);
+        Assert.False(controller.ModelState.IsValid);
+        _mockTransactionsService.Verify(s => s.GetTransactions(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(),
+            It.IsAny<TransactionTypeEnum?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string>(), It.IsAny<int>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(null, "")]
+    [InlineData("   ", "")]
+    [InlineData("  rent  ", "rent")]
+    public async Task History_NormalisesSearch(string? input, string expected)
+    {
+        _mockTransactionsService.Setup(s => s.GetTransactions(1, 1, "something", null, null, null, expected, 10))
+            .ReturnsAsync(new PaginatedList<TransactionsVM>([], 1, 0));
+        var controller = CreateTransactionsController();
+
+        var result = await controller.History(1, search: input!);
 
         Assert.IsType<ViewResult>(result);
+        _mockTransactionsService.Verify(s => s.GetTransactions(1, 1, "something", null, null, null, expected, 10), Times.Once);
+    }
+
+    [Fact]
+    public async Task History_TruncatesSearchTo100Characters()
+    {
+        _mockTransactionsService.Setup(s => s.GetTransactions(1, 1, "something", null, null, null, It.IsAny<string>(), 10))
+            .ReturnsAsync(new PaginatedList<TransactionsVM>([], 1, 0));
+        var controller = CreateTransactionsController();
+
+        await controller.History(1, search: new string('a', 150));
+
+        _mockTransactionsService.Verify(s => s.GetTransactions(1, 1, "something", null, null, null,
+            It.Is<string>(t => t.Length == 100), 10), Times.Once);
     }
 
     private DefaultHttpContext CreateHttpContext()

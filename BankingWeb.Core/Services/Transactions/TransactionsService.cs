@@ -40,22 +40,33 @@ public class TransactionsService(ApplicationDbContext context, IMapper mapper) :
         return limit;
     }
 
-    public async Task<PaginatedList<TransactionsVM>> GetTransactions( int id, string customerId, TransactionTypeEnum? type, DateTime? from, DateTime? to, bool ascending = true, int page = 1, int pageSize = 10)
+    public async Task<PaginatedList<TransactionsVM>?> GetTransactions( int id, int page, string customerId, TransactionTypeEnum? type, DateTime? from, DateTime? to, string search = "", int pageSize = 10)
     {
-        var transactions = await context.Transactions
+        var problem = await CheckOwnActiveCard(customerId, id);
+        if(problem?.Error == ServiceError.NotFound)
+        {
+            return null;
+        }
+
+        // Filters first, so the count and page total reflect what the customer is actually viewing.
+        var query = context.Transactions
             .Where(t => t.Card.Id == id && t.Card.User.Id == customerId)
-            .OrderByDescending(t => t.TransactionDate).Reverse()
             .Where(t => type == null || t.TransactionTypeId == (int)type)
-            .Where(t => from == null || t.TransactionDate >= from)
-            .Where(t => to == null || t.TransactionDate <= to)
+            .Where(t => from == null || t.TransactionDate >= from.Value.Date)
+            .Where(t => to == null || t.TransactionDate < to.Value.Date.AddDays(1))
+            .Where(t => string.IsNullOrWhiteSpace(search) || t.Description != null && EF.Functions.Like(t.Description, $"%{search}%"));
+
+        var total = await query.CountAsync();
+        var totalPages = (int)Math.Ceiling((double)total / pageSize);
+        page = Math.Clamp(page, 1, Math.Max(totalPages, 1));
+
+        var transactions = await query
+            .OrderByDescending(t => t.TransactionDate)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync();
 
-        if(!ascending) transactions.Reverse();
         var mappedTransactions = mapper.Map<IEnumerable<TransactionsVM>>(transactions);
-        var totalTransactions = transactions.Count;
-        var totalPages = (int)Math.Ceiling((double)totalTransactions / pageSize);
         return new PaginatedList<TransactionsVM>(mappedTransactions, page, totalPages);
     }
     

@@ -7,7 +7,7 @@ namespace BankingWeb.Core.Services.Transactions;
 public interface ITransactionsService   
 {
     Task<IEnumerable<Transaction>> GetAllTransactions();
-    Task<PaginatedList<TransactionsVM>> GetTransactions( int id, string customerId, TransactionTypeEnum? type, DateTime? from, DateTime? to, bool ascending = true, int page = 1, int pageSize = 10);
+    Task<PaginatedList<TransactionsVM>?> GetTransactions( int id, int page, string customerId, TransactionTypeEnum? type, DateTime? from, DateTime? to, string search = "", int pageSize = 10);
     Task<ServiceResult> Deposit(string customerId, AmountVM amountVM);
     Task<ServiceResult> Withdraw(string customerId, AmountVM amountVM);
     Task<ServiceResult> Transfer(string customerId, TransferVM transferVM);

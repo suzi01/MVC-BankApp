@@ -1,16 +1,53 @@
-@model PaginatedList<BankingWeb.Core.Models.Transaction.TransactionsVM>
+@using BankingWeb.Core.Services.Transactions
+@model BankingWeb.Core.Models.Transaction.TransactionsSearchVM
 @* https://blog.devgenius.io/building-a-net-core-web-application-with-entity-framework-core-and-pagination-b97e1ae8bb8a *@
 
-@{ ViewData["Title"] = "Transaction History"; }
+@{
+    ViewData["Title"] = "Transaction History";
+
+    // Built once so every page link carries the same filters.
+    var filters = new Dictionary<string, string?>
+    {
+        ["search"] = Model.Search,
+        ["from"] = Model.From?.ToString("yyyy-MM-dd"),
+        ["to"] = Model.To?.ToString("yyyy-MM-dd"),
+        ["type"] = Model.Type?.ToString()
+    };
+}
 
 <h1>Your transactions</h1>
-@if (!Model.Items.Any())
+
+<form method="get" action="@Context.Request.Path">
+    <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+
+    <div class="col-md-3">
+        <label asp-for="Search">Search description</label>
+        <input asp-for="Search" maxlength="100" class="form-control" />
+    </div>
+
+    <div class="col-md-2">
+        <label asp-for="From">From date</label>
+        <input asp-for="From" type="date" class="form-control" asp-format="{0:yyyy-MM-dd}" />
+    </div>
+
+    <div class="col-md-2">
+        <label asp-for="To">To date</label>
+        <input asp-for="To" type="date" class="form-control" asp-format="{0:yyyy-MM-dd}" />
+    </div>
+
+    <div class="col-md-2">
+        <label asp-for="Type">Type</label>
+        <select asp-for="Type" asp-items="Html.GetEnumSelectList<TransactionTypeEnum>()" class="form-select">
+            <option value="">All</option>
+        </select>
+    </div>
+
+    <button type="submit">Filter</button>
+</form>
+
+@if (Model.Transactions?.Items.Any() == true)
 {
-    <p>No transactions found.</p>
-}
-else
-{
-    @foreach (var transaction in Model.Items)
+    @foreach (var transaction in Model.Transactions.Items)
     {
         <div>
             <p>@transaction.Date.ToLocalTime().ToString("g")</p>
@@ -21,43 +58,41 @@ else
         </div>
     }
     <div>
-        Page @Model.PageIndex of @Model.TotalPages
+        Page @Model.Transactions.PageIndex of @Model.Transactions.TotalPages
     </div>
     <nav>
         <ul>
-            @if(Model.HasPrevious)
+            @if (Model.Transactions.HasPrevious)
             {
                 <li>
-                    <a aria-label="Previous" asp-route-page="@(Model.PageIndex - 1)">Previous</a>
-                    <span aria-hidden="true">&laquo;</span>
+                    <a aria-label="Previous" asp-all-route-data="filters" asp-route-page="@(Model.Transactions.PageIndex - 1)">&laquo; Previous</a>
                 </li>
             }
             else
             {
-                <li class="disabled">
-                    <span>&laquo;</span>
-                </li>
+                <li class="disabled"><span>&laquo;</span></li>
             }
-            @for (var i = 1; i <= Model.TotalPages; i++)
+            @for (var i = 1; i <= Model.Transactions.TotalPages; i++)
             {
                 <li>
-                    <a asp-route-page="@i">@i</a>
+                    <a asp-all-route-data="filters" asp-route-page="@i">@i</a>
                 </li>
             }
-            @if(Model.HasNext)
+            @if (Model.Transactions.HasNext)
             {
                 <li>
-                    <a aria-label="Next" asp-route-page="@(Model.PageIndex + 1)">Next</a>
-                    <span aria-hidden="true">&raquo;</span>
+                    <a aria-label="Next" asp-all-route-data="filters" asp-route-page="@(Model.Transactions.PageIndex + 1)">Next &raquo;</a>
                 </li>
             }
             else
             {
-                <li class="disabled">
-                    <span>&raquo;</span>
-                </li>
+                <li class="disabled"><span>&raquo;</span></li>
             }
         </ul>
     </nav>
+}
+else
+{
+    <p>No transactions found.</p>
 }
 <a asp-controller="Cards" asp-action="Details" asp-route-id="@Context.Request.RouteValues["id"]">Back to details</a>

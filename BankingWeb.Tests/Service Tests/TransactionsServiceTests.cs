@@ -35,32 +35,39 @@ public class TransactionsServiceTests(BankingWebApplicationFactory factory) : IA
         await new SeedData(_factory).CreateAsync(scope.ServiceProvider.GetRequiredService<ApplicationDbContext>(), cards);
     }
 
-    private async Task SeedTransactionsAsync(int cardId, int count)
+    private async Task SeedTransactionsAsync(string accountNumber, int count, int transactionType = (int)TransactionTypeEnum.Deposit, decimal amount = 100, decimal balanceAfter = 100, DateTime? date = null, string description = "Test")
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        var card = await db.Cards.SingleAsync(c => c.Id == cardId);
+        var card = await db.Cards.SingleAsync(c => c.AccountNumber == accountNumber);
         for (var i = 0; i < count; i++)
         {
             db.Transactions.Add(new Transaction
             {
-                TransactionTypeId = (int)TransactionTypeEnum.Deposit,
-                TransactionDate = DateTime.UtcNow,
-                Description = "Test",
-                Amount = 100,
-                BalanceAfter = 100,
+                TransactionTypeId = transactionType,
+                TransactionDate = date ?? DateTime.UtcNow,
+                Description = description,
+                Amount = amount,
+                BalanceAfter = balanceAfter,
                 Card = card,
-                CardId = cardId
+                CardId = card.Id
             });
         }
         await db.SaveChangesAsync();
     }
 
-    private async Task<decimal> BalanceAsync(int cardId)
+    private async Task<int> CardIdAsync(string accountNumber)
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        return (await db.Cards.AsNoTracking().SingleAsync(c => c.Id == cardId)).Balance;
+        return await db.Cards.AsNoTracking().Where(c => c.AccountNumber == accountNumber).Select(c => c.Id).SingleAsync();
+    }
+
+    private async Task<decimal> BalanceAsync(string accountNumber)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        return (await db.Cards.AsNoTracking().SingleAsync(c => c.AccountNumber == accountNumber)).Balance;
     }
 
     private async Task<List<Transaction>> SavedTransactionsAsync()
@@ -82,10 +89,10 @@ public class TransactionsServiceTests(BankingWebApplicationFactory factory) : IA
             new SeedData.CardSeed("123456789", "1", 0m, 1),
             new SeedData.CardSeed("222222222", "2", 0m, 1),
             new SeedData.CardSeed("333333333", "3", 0m, 1));
-        await SeedTransactionsAsync(cardId: 2, count: 2);
-        await SeedTransactionsAsync(cardId: 3, count: 1);
+        await SeedTransactionsAsync("222222222", count: 2);
+        await SeedTransactionsAsync("333333333", count: 1);
 
-        var result = await NewService().GetTransactions(2, "2", null, null, null);
+        var result = await NewService().GetTransactions(await CardIdAsync("222222222"), 1, "2", null, null, null);
 
         Assert.NotNull(result);
         Assert.Equal(2, result.Items.Count());
@@ -95,11 +102,12 @@ public class TransactionsServiceTests(BankingWebApplicationFactory factory) : IA
     public async Task GetTransactions_ReturnsAnEmptyListIfNoTransactions()
     {
         await ArrangeAsync(
-            new SeedData.CardSeed("123456789", "2", 0m, 1),
-            new SeedData.CardSeed("222222222", "3", 0m, 1));
-        await SeedTransactionsAsync(cardId: 1, count: 1);
+            new SeedData.CardSeed("123456789", "1", 0m, 1),
+            new SeedData.CardSeed("222222222", "2", 0m, 1),
+            new SeedData.CardSeed("333333333", "3", 400m, 1));
+        await SeedTransactionsAsync("222222222", count: 1);
 
-        var result = await NewService().GetTransactions(1, "3", null, null, null);
+        var result = await NewService().GetTransactions(await CardIdAsync("123456789"), 1, "1", null, null, null);
 
         Assert.Empty(result.Items);
     }
@@ -109,10 +117,10 @@ public class TransactionsServiceTests(BankingWebApplicationFactory factory) : IA
     {
         await ArrangeAsync(new SeedData.CardSeed("123456789", "something", 0m, 1));
 
-        var result = await NewService().Deposit("something", NewAmountVM(1, 100));
+        var result = await NewService().Deposit("something", NewAmountVM(await CardIdAsync("123456789"), 100));
 
         Assert.True(result.Succeeded);
-        Assert.Equal(100m, await BalanceAsync(1));
+        Assert.Equal(100m, await BalanceAsync("123456789"));
     }
 
     [Fact]
@@ -120,7 +128,7 @@ public class TransactionsServiceTests(BankingWebApplicationFactory factory) : IA
     {
         await ArrangeAsync(new SeedData.CardSeed("123456789", "something", 500m, 1, IsBlocked: true));
 
-        var result = await NewService().Deposit("something", NewAmountVM(1, 100));
+        var result = await NewService().Deposit("something", NewAmountVM(await CardIdAsync("123456789"), 100));
 
         Assert.True(result.Succeeded);
     }
@@ -141,10 +149,10 @@ public class TransactionsServiceTests(BankingWebApplicationFactory factory) : IA
     {
         await ArrangeAsync(new SeedData.CardSeed("123456789", "something", 500m, 1));
 
-        var result = await NewService().Withdraw("something", NewAmountVM(1, 100));
+        var result = await NewService().Withdraw("something", NewAmountVM(await CardIdAsync("123456789"), 100));
 
         Assert.True(result.Succeeded);
-        Assert.Equal(400m, await BalanceAsync(1));
+        Assert.Equal(400m, await BalanceAsync("123456789"));
         var transaction = Assert.Single(await SavedTransactionsAsync());
         Assert.Equal((int)TransactionTypeEnum.Withdraw, transaction.TransactionTypeId);
         Assert.Equal(100m, transaction.Amount);
@@ -166,10 +174,10 @@ public class TransactionsServiceTests(BankingWebApplicationFactory factory) : IA
     {
         await ArrangeAsync(new SeedData.CardSeed("123456789", "something", 500m, 1));
 
-        var result = await NewService().Withdraw("someone-else", NewAmountVM(1, 100));
+        var result = await NewService().Withdraw("someone-else", NewAmountVM(await CardIdAsync("123456789"), 100));
 
         Assert.Equal(ServiceError.NotFound, result.Error);
-        Assert.Equal(500m, await BalanceAsync(1));
+        Assert.Equal(500m, await BalanceAsync("123456789"));
     }
 
     [Fact]
@@ -177,10 +185,10 @@ public class TransactionsServiceTests(BankingWebApplicationFactory factory) : IA
     {
         await ArrangeAsync(new SeedData.CardSeed("123456789", "something", 50m, 1));
 
-        var result = await NewService().Withdraw("something", NewAmountVM(1, 100));
+        var result = await NewService().Withdraw("something", NewAmountVM(await CardIdAsync("123456789"), 100));
 
         Assert.Equal(ServiceError.InsufficientFunds, result.Error);
-        Assert.Equal(50m, await BalanceAsync(1));
+        Assert.Equal(50m, await BalanceAsync("123456789"));
     }
 
     [Fact]
@@ -188,7 +196,7 @@ public class TransactionsServiceTests(BankingWebApplicationFactory factory) : IA
     {
         await ArrangeAsync(new SeedData.CardSeed("123456789", "something", 5000m, 1, Limit: 100M));
 
-        var result = await NewService().Withdraw("something", NewAmountVM(1, 100));
+        var result = await NewService().Withdraw("something", NewAmountVM(await CardIdAsync("123456789"), 100));
 
         Assert.True(result.Succeeded);
     }
@@ -198,7 +206,7 @@ public class TransactionsServiceTests(BankingWebApplicationFactory factory) : IA
     {
         await ArrangeAsync(new SeedData.CardSeed("123456789", "something", 5000m, 1, Limit: 100M));
 
-        var result = await NewService().Withdraw("something", NewAmountVM(1, 100.01M));
+        var result = await NewService().Withdraw("something", NewAmountVM(await CardIdAsync("123456789"), 100.01M));
 
         Assert.Equal(ServiceError.LimitExceeded, result.Error);
     }
@@ -210,11 +218,11 @@ public class TransactionsServiceTests(BankingWebApplicationFactory factory) : IA
             new SeedData.CardSeed("123456789", "sender", 500m, 1),
             new SeedData.CardSeed("222222222", "recipient", 0m, 1));
 
-        var result = await NewService().Transfer("sender", NewTransferVM(1, "222222222", 100));
+        var result = await NewService().Transfer("sender", NewTransferVM(await CardIdAsync("123456789"), "222222222", 100));
 
         Assert.True(result.Succeeded);
-        Assert.Equal(400m, await BalanceAsync(1));
-        Assert.Equal(100m, await BalanceAsync(2));
+        Assert.Equal(400m, await BalanceAsync("123456789"));
+        Assert.Equal(100m, await BalanceAsync("222222222"));
         Assert.Equal(2, (await SavedTransactionsAsync()).Count);
     }
 
@@ -225,7 +233,7 @@ public class TransactionsServiceTests(BankingWebApplicationFactory factory) : IA
             new SeedData.CardSeed("123456789", "sender", 500m, 1),
             new SeedData.CardSeed("222222222", "recipient", 0m, 1, IsBlocked: true));
 
-        var result = await NewService().Transfer("sender", NewTransferVM(1, "222222222", 100));
+        var result = await NewService().Transfer("sender", NewTransferVM(await CardIdAsync("123456789"), "222222222", 100));
 
         Assert.True(result.Succeeded);
     }
@@ -237,7 +245,7 @@ public class TransactionsServiceTests(BankingWebApplicationFactory factory) : IA
             new SeedData.CardSeed("123456789", "sender", 500m, 1, Limit: 100M),
             new SeedData.CardSeed("222222222", "recipient", 0m, 1));
 
-        var result = await NewService().Transfer("sender", NewTransferVM(1, "222222222", 100));
+        var result = await NewService().Transfer("sender", NewTransferVM(await CardIdAsync("123456789"), "222222222", 100));
 
         Assert.True(result.Succeeded);
     }
@@ -249,7 +257,7 @@ public class TransactionsServiceTests(BankingWebApplicationFactory factory) : IA
             new SeedData.CardSeed("123456789", "sender", 500m, 1, Limit: 100M),
             new SeedData.CardSeed("222222222", "recipient", 0m, 1));
 
-        var result = await NewService().Transfer("sender", NewTransferVM(1, "222222222", 100.01M));
+        var result = await NewService().Transfer("sender", NewTransferVM(await CardIdAsync("123456789"), "222222222", 100.01M));
 
         Assert.Equal(ServiceError.LimitExceeded, result.Error);
     }
@@ -261,7 +269,7 @@ public class TransactionsServiceTests(BankingWebApplicationFactory factory) : IA
             new SeedData.CardSeed("123456789", "sender", 500m, 1),
             new SeedData.CardSeed("222222222", "recipient", 0m, 2, IsBlocked: true));
 
-        var result = await NewService().Transfer("sender", NewTransferVM(1, "222222222", 100));
+        var result = await NewService().Transfer("sender", NewTransferVM(await CardIdAsync("123456789"), "222222222", 100));
 
         Assert.Equal(ServiceError.RecipientInactive, result.Error);
     }
@@ -273,7 +281,7 @@ public class TransactionsServiceTests(BankingWebApplicationFactory factory) : IA
             new SeedData.CardSeed("123456789", "sender", 500m, 1, IsBlocked: true),
             new SeedData.CardSeed("222222222", "recipient", 0m, 2));
 
-        var result = await NewService().Transfer("sender", NewTransferVM(1, "222222222", 100));
+        var result = await NewService().Transfer("sender", NewTransferVM(await CardIdAsync("123456789"), "222222222", 100));
 
         Assert.Equal(ServiceError.CardBlocked, result.Error);
     }
@@ -286,7 +294,7 @@ public class TransactionsServiceTests(BankingWebApplicationFactory factory) : IA
             new SeedData.CardSeed("123456789", "sender", 500m, 1),
             new SeedData.CardSeed("222222222", "recipient", 0m, 1));
 
-        var result = await NewService().Transfer("someone-else", NewTransferVM(1, "222222222", 100));
+        var result = await NewService().Transfer("someone-else", NewTransferVM(await CardIdAsync("123456789"), "222222222", 100));
 
         Assert.Equal(ServiceError.NotFound, result.Error);
     }
@@ -298,11 +306,11 @@ public class TransactionsServiceTests(BankingWebApplicationFactory factory) : IA
             new SeedData.CardSeed("123456789", "sender", 50m, 1),
             new SeedData.CardSeed("222222222", "recipient", 0m, 1));
 
-        var result = await NewService().Transfer("sender", NewTransferVM(1, "222222222", 100));
+        var result = await NewService().Transfer("sender", NewTransferVM(await CardIdAsync("123456789"), "222222222", 100));
 
         Assert.Equal(ServiceError.InsufficientFunds, result.Error);
-        Assert.Equal(50m, await BalanceAsync(1));
-        Assert.Equal(0m, await BalanceAsync(2));
+        Assert.Equal(50m, await BalanceAsync("123456789"));
+        Assert.Equal(0m, await BalanceAsync("222222222"));
     }
 
     [Fact]
@@ -312,7 +320,7 @@ public class TransactionsServiceTests(BankingWebApplicationFactory factory) : IA
             new SeedData.CardSeed("123456789", "sender", 500m, 1),
             new SeedData.CardSeed("222222222", "recipient", 0m, 2));
 
-        var result = await NewService().Transfer("sender", NewTransferVM(1, "222222222", 100));
+        var result = await NewService().Transfer("sender", NewTransferVM(await CardIdAsync("123456789"), "222222222", 100));
 
         Assert.Equal(ServiceError.RecipientInactive, result.Error);
     }
@@ -324,20 +332,169 @@ public class TransactionsServiceTests(BankingWebApplicationFactory factory) : IA
             new SeedData.CardSeed("123456789", "sender", 500m, 1, IsBlocked: true),
             new SeedData.CardSeed("222222222", "recipient", 0m, 1));
 
-        var result = await NewService().Transfer("sender", NewTransferVM(1, "222222222", 1000M));
+        var result = await NewService().Transfer("sender", NewTransferVM(await CardIdAsync("123456789"), "222222222", 1000M));
 
         Assert.Equal(ServiceError.CardBlocked, result.Error);
     }
 
     [Fact]
-    public async Task Transfer_ReturnsCardLimitExceededIfOverLimitAndInsufficientFundsq()
+    public async Task Transfer_ReturnsCardLimitExceededIfOverLimitAndInsufficientFunds()
     {
         await ArrangeAsync(
             new SeedData.CardSeed("123456789", "sender", 500m, 1, Limit: 150M),
             new SeedData.CardSeed("222222222", "recipient", 0m, 1));
 
-        var result = await NewService().Transfer("sender", NewTransferVM(1, "222222222", 1000M));
+        var result = await NewService().Transfer("sender", NewTransferVM(await CardIdAsync("123456789"), "222222222", 1000M));
 
         Assert.Equal(ServiceError.LimitExceeded, result.Error);
     }
+
+    [Fact]
+    public async Task Transaction_HistoryCorrectlyFiltersByTransactionTypes()
+    {
+        await ArrangeAsync(
+            new SeedData.CardSeed("123456789", "1", 10000m, 1));
+        await SeedTransactionsAsync("123456789", count: 1);
+        await SeedTransactionsAsync("123456789", count: 1, 2, 50, 1000-50);
+
+        var depositType = TransactionTypeEnum.Deposit;
+        var result = await NewService().GetTransactions(await CardIdAsync("123456789"), 1, "1", depositType, null, null);
+
+        Assert.NotNull(result);
+        Assert.Single(result.Items);
+    }
+
+    [Fact]
+    public async Task Transaction_HistoryCorrectlyFiltersByFromDate()
+    {
+        await ArrangeAsync(
+            new SeedData.CardSeed("123456789", "1", 10000m, 1));
+        await SeedTransactionsAsync("123456789", count: 1);
+        await SeedTransactionsAsync("123456789", count: 1, date: DateTime.UtcNow.AddDays(-2));
+        var fromDate = DateTime.UtcNow.AddDays(-1);
+        var result = await NewService().GetTransactions(await CardIdAsync("123456789"), 1, "1", null, fromDate, null);
+        Assert.NotNull(result);
+        Assert.Single(result.Items);
+        Assert.All(result.Items, t => Assert.True(t.Date >= fromDate));
+    }
+
+    [Fact]
+    public async Task Transaction_HistoryCorrectlyFiltersByToDate()
+    {
+        await ArrangeAsync(
+            new SeedData.CardSeed("123456789", "1", 10000m, 1));
+        await SeedTransactionsAsync("123456789", count: 1);
+        await SeedTransactionsAsync("123456789", count: 1, date: DateTime.UtcNow.AddDays(-2));
+        await SeedTransactionsAsync("123456789", count: 1, date: DateTime.Today.AddHours(15));
+        var toDate = DateTime.Today;
+        var result = await NewService().GetTransactions(await CardIdAsync("123456789"), 1, "1", null, null, toDate);
+        Assert.NotNull(result);
+        Assert.Equal(3, result.Items.Count());
+        Assert.All(result.Items, t => Assert.True(t.Date <= toDate.AddDays(1) ));
+    }
+
+    [Fact]
+    public async Task Transaction_HistoryCorrectlyFiltersByDescription()
+    {
+        await ArrangeAsync(
+            new SeedData.CardSeed("123456789", "1", 10000m, 1));
+        await SeedTransactionsAsync("123456789", count: 1, description: "Test");
+        await SeedTransactionsAsync("123456789", count: 1, description: "Another");
+        await SeedTransactionsAsync("123456789", count: 1, description: "TEST");
+        var result = await NewService().GetTransactions(await CardIdAsync("123456789"), 1, "1", null, null, null, "test");
+        Assert.Equal(2, result.Items.Count());
+    }
+
+    [Fact]
+     public async Task Transaction_HistoryCorrectlyFiltersByDateAndType()
+    {
+        await ArrangeAsync(
+            new SeedData.CardSeed("123456789", "1", 10000m, 1));
+        await SeedTransactionsAsync("123456789", count: 1);
+        await SeedTransactionsAsync("123456789", count: 1, transactionType: (int)TransactionTypeEnum.Withdraw);
+        var fromDate = DateTime.UtcNow.AddDays(-1);
+        var result = await NewService().GetTransactions(await CardIdAsync("123456789"), 1, "1", TransactionTypeEnum.Withdraw, fromDate, null);
+        Assert.Single(result.Items);
+    }
+
+    [Fact]
+    public async Task Transaction_HistoryRejectsFromAfterTo()
+    {
+        await ArrangeAsync(
+            new SeedData.CardSeed("123456789", "1", 10000m, 1));
+        await SeedTransactionsAsync("123456789", count: 1, description: "Test");
+        await SeedTransactionsAsync("123456789", count: 1, description: "test");
+        await SeedTransactionsAsync("123456789", count: 1, description: "TeSt");
+        
+        var result = await NewService().GetTransactions(await CardIdAsync("123456789"), 1, "1", null, DateTime.UtcNow, DateTime.UtcNow.AddDays(-1));
+        Assert.Empty(result.Items);
+    }
+
+    [Fact]
+    public async Task Transaction_HistorySearchIsCaseInsensitive()
+    {
+        await ArrangeAsync(
+            new SeedData.CardSeed("123456789", "1", 10000m, 1));
+        await SeedTransactionsAsync("123456789", count: 1, description: "Test");
+        await SeedTransactionsAsync("123456789", count: 1, description: "test");
+        await SeedTransactionsAsync("123456789", count: 1, description: "TeSt");
+        var result = await NewService().GetTransactions(await CardIdAsync("123456789"), 1, "1", null, null, null, "test");
+        Assert.Equal(3, result.Items.Count());
+    }
+
+
+    [Fact]
+    public async Task Transaction_HistoryReturnsCorrectTotalPages()
+    {
+        await ArrangeAsync(new SeedData.CardSeed("123456789", "1", 10000m, 1));
+        await SeedTransactionsAsync("123456789", count: 15, transactionType: (int)TransactionTypeEnum.Deposit);
+        await SeedTransactionsAsync("123456789", count: 3, transactionType: (int)TransactionTypeEnum.Withdraw);
+        var result = await NewService().GetTransactions(await CardIdAsync("123456789"), 1, "1", TransactionTypeEnum.Withdraw, null, null);
+        Assert.Equal(3, result.Items.Count());
+        Assert.Equal(1, result.TotalPages);
+    }
+
+    // page clamping; 
+    [Fact]
+    public async Task Transaction_HistoryClampsPagesAt99()
+    {
+        await ArrangeAsync(new SeedData.CardSeed("123456789", "1", 10000m, 1));
+        await SeedTransactionsAsync("123456789", count: 5);
+        var result = await NewService().GetTransactions(await CardIdAsync("123456789"), 99, "1", null, null, null);
+        Assert.Equal(5, result.Items.Count());
+    }
+
+    [Fact]
+    public async Task Transaction_HistoryClampsPagesAt0()
+    {
+        await ArrangeAsync(new SeedData.CardSeed("123456789", "1", 10000m, 1));
+        await SeedTransactionsAsync("123456789", count: 5);
+        var result = await NewService().GetTransactions(await CardIdAsync("123456789"), 0, "1", null, null, null);
+        Assert.Equal(5, result.Items.Count());
+    }
+
+    [Fact]
+    public async Task Transaction_HistoryShowsNewestFirst()
+    {
+        var date = new DateTime(2027, 12,12, 0,0,0);
+        await ArrangeAsync(new SeedData.CardSeed("123456789", "1", 10000m, 1));
+
+        await SeedTransactionsAsync("123456789", count: 9);
+        await SeedTransactionsAsync("123456789", count: 1, date: date);
+        var result = await NewService().GetTransactions(await CardIdAsync("123456789"), 1, "1", null, null, null,"");
+        Assert.Equal(10, result.Items.Count());
+        Assert.Equal(date, result.Items.First().Date);
+    }
+
+    [Fact]
+    public async Task Transaction_HistoryReturns404ForOtherCard()
+    {
+        await ArrangeAsync(new SeedData.CardSeed("987654321", "1", 10000m, 1));
+        await SeedTransactionsAsync("987654321", count: 1); 
+        
+        var result =  await NewService().GetTransactions(await CardIdAsync("987654321"), 1, "2", null, null, null);
+        Assert.Null(result);
+    }
+
+    
 }
